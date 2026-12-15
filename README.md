@@ -40,7 +40,7 @@ python3 -m http.server 8791 --bind 127.0.0.1
 ```sh
 ssh login.toolforge.org
 become interactive-svg
-git clone <this repository> ~/public_html     # or copy the files there
+git clone https://github.com/schiste/interactive-svg ~/public_html
 toolforge webservice php8.2 start             # lighttpd serves ~/public_html as static files
 ```
 
