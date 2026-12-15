@@ -10,6 +10,7 @@
 export function demoTour(STEP_MS, MAX_TARGETS) {
   const doc = document;
   const targets = [];
+  const reveals = new Set(); // elements whose :hover shows hidden content (flipbook frames)
   const add = (el, how) => {
     if (!el || el === doc.documentElement || el.closest('a')) return; // never follow links
     if (!targets.some((t) => t.el === el)) targets.push({ el, how });
@@ -39,7 +40,15 @@ export function demoTour(STEP_MS, MAX_TARGETS) {
       for (const sel of rule.selectorText.split(',')) {
         if (!sel.includes(':hover')) continue;
         const base = sel.split(':hover')[0].trim();
-        try { for (const el of doc.querySelectorAll(base || '*:not(*)')) add(el, 'hover'); } catch { /* exotic selector */ }
+        // A flipbook frame shows a hidden part inside itself on hover: `.frame:hover .content`.
+        const shows = /\S/.test(sel.split(':hover')[1] || '')
+          && /visibility|display|opacity/.test(rule.style ? rule.style.cssText : '');
+        try {
+          for (const el of doc.querySelectorAll(base || '*:not(*)')) {
+            add(el, 'hover');
+            if (shows) reveals.add(el);
+          }
+        } catch { /* exotic selector */ }
       }
     }
   };
@@ -50,14 +59,28 @@ export function demoTour(STEP_MS, MAX_TARGETS) {
     try { owner.insertRule(text, owner.cssRules.length); } catch { /* rule the parser rejects */ }
   }
 
+  // 3D models (CMG Lee's "move left and right to rotate") are flipbooks: a row of sibling
+  // groups of the same class, each revealing one pre-rendered view on :hover. Sampling 12 of
+  // them reads as a slideshow, so play every frame in order, fast enough to read as a turn.
+  const groups = new Map();
+  for (const t of targets) {
+    if (t.how !== 'hover' || !reveals.has(t.el)) continue;
+    const key = t.el.parentNode;
+    const run = groups.get(key) || [];
+    if (!run.length || run[0].el.getAttribute('class') === t.el.getAttribute('class')) run.push(t);
+    groups.set(key, run);
+  }
+  const frames = [...groups.values()].sort((a, b) => b.length - a.length)[0] || [];
+  const spin = frames.length >= 12;
+
   // Large maps have hundreds of hover regions: tour an even spread of them.
-  let tour = targets;
-  if (tour.length > MAX_TARGETS) {
+  let tour = spin ? frames : targets;
+  if (!spin && tour.length > MAX_TARGETS) {
     const stride = tour.length / MAX_TARGETS;
     tour = Array.from({ length: MAX_TARGETS }, (_, i) => targets[Math.floor(i * stride)]);
   }
   const say = (state) => {
-    try { parent.postMessage({ isvgDemo: state, targets: tour.length }, '*'); } catch { /* no parent */ }
+    try { parent.postMessage({ isvgDemo: state, targets: tour.length, spin }, '*'); } catch { /* no parent */ }
   };
   if (!tour.length) return say('none');
 
@@ -83,11 +106,13 @@ export function demoTour(STEP_MS, MAX_TARGETS) {
 
   let i = 0;
   let current = null;
+  // One full turn in about four seconds, whatever the number of frames.
+  const stepMs = spin ? Math.min(120, Math.max(40, Math.round(4000 / tour.length))) : STEP_MS;
   const timer = setInterval(() => {
     leave(current);
     current = tour[i++ % tour.length];
     enter(current);
-  }, STEP_MS);
+  }, stepMs);
   const stop = (e) => {
     if (!e.isTrusted) return; // our own synthetic events must not stop the tour
     clearInterval(timer);

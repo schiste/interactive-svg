@@ -10,7 +10,9 @@ const KIND_TEXT = {
 };
 
 // The demo tour inside the frame reports its state (see assets/demo.js).
-function tourState(kind, { isvgDemo, targets }) {
+function tourState(kind, { isvgDemo, targets, spin }) {
+  if (spin && isvgDemo === 'playing') return `Playing through its ${targets} views. Move the pointer left and right over it to take over.`;
+  if (spin && isvgDemo === 'stopped') return 'Your turn: move the pointer left and right over it to step through its views.';
   if (isvgDemo === 'playing') return `Playing a demo of its ${targets} interactive parts. Move the pointer over the drawing to take over.`;
   if (isvgDemo === 'stopped') return `Your turn: ${KIND_TEXT[kind].charAt(0).toLowerCase()}${KIND_TEXT[kind].slice(1)}`;
   return KIND_TEXT[kind];

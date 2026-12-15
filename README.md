@@ -32,6 +32,12 @@ targets, inline `onclick`/`onmouseover` handlers, and elements hovered by `:hove
 as `.isvg-demo` rules, since script cannot set `:hover`). It never triggers anything inside a
 link. A real pointer, key or wheel event stops it, and the detail page says so.
 
+Rotating 3D models (such as CMG Lee's "move left and right to rotate" files) are flipbooks: a
+row of sibling groups, each showing one pre-rendered view when hovered. When at least 12 such
+siblings reveal a part of themselves on hover, the tour plays every frame in order, about one
+turn every four seconds, instead of sampling 12 of them, so the model turns with its rendered
+shading and textures.
+
 ## Pages
 
 - `index.html`: the gallery. Cards on screen go live (at most 8 at once, files over 600 KB only on
@@ -90,3 +96,9 @@ To update the site later: `git -C ~/www/static pull --ff-only`. Static files nee
 tools-static sends no Cache-Control, so browsers may keep an unchanged-looking asset for a
 while after a deploy (heuristic caching); the catalogue's version check falls back to the API
 if old code meets a new format.
+
+## Licence
+
+The code is under the Apache License 2.0 (see `LICENSE`). The drawings are not part of this
+repository: each SVG belongs to its authors and keeps its own licence on Commons, which the
+detail page shows.
