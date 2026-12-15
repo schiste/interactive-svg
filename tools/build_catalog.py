@@ -27,7 +27,10 @@ from html.parser import HTMLParser
 API = "https://commons.wikimedia.org/w/api.php"
 ROOT = "Category:Interactive SVG"
 UA = "interactive-svg-catalog/1.0 (https://interactive-svg.toolforge.org/; tools.interactive-svg@toolforge.org)"
-VERSION = 1
+VERSION = 2
+UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/"
+THUMB = "https://thumb.wikimedia.org/wikipedia/commons/thumb/"
+PAGE = "https://commons.wikimedia.org/wiki/File:"
 POLITE_DELAY_S = 0.5
 
 
@@ -130,6 +133,26 @@ def files_in(category):
     return out
 
 
+def compact(f, categories):
+    """The gallery's critical-path record. URLs are rebuilt in the browser from the hash
+    directory and encoded file name (see expand() in assets/commons.js); a URL that would not
+    rebuild exactly is kept as an override, so the output never changes a link."""
+    head, _, enc = f["url"].rpartition("/")
+    h = head.removeprefix(UPLOAD)
+    rec = {
+        "n": f["name"], "f": enc, "h": h, "w": f["width"], "ht": f["height"], "s": f["size"],
+        "a": f["artist"], "l": f["license"], "lu": f["licenseUrl"],
+        "c": [categories.index(c) for c in f["collections"]], "k": f.get("kind"),
+    }
+    if f"{UPLOAD}{h}/{enc}" != f["url"]:
+        rec["u"] = f["url"]
+    if f"{THUMB}{h}/{enc}/500px-{enc}.png" != f["thumb"]:
+        rec["t"] = f["thumb"]
+    if f"{PAGE}{enc}" != f["page"]:
+        rec["p"] = f["page"]
+    return rec
+
+
 def write_atomic(path, payload):
     folder = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tmp-")
@@ -142,6 +165,7 @@ def write_atomic(path, payload):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default="catalog.json")
+    ap.add_argument("--details", help="descriptions file (default: details.json next to --out)")
     ap.add_argument("--cache", default=os.path.expanduser("~/catalog-cache.json"))
     args = ap.parse_args()
 
@@ -180,12 +204,14 @@ def main():
         f["kind"] = kinds.get(key)
 
     files = sorted(by_title.values(), key=lambda f: f["name"].casefold())
-    write_atomic(args.out, {
-        "version": VERSION,
-        "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "categories": [c.removeprefix("Category:") for c in categories],
-        "files": files,
-    })
+    names = [c.removeprefix("Category:") for c in categories]
+    built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    records = [compact(f, names) for f in files]
+    overrides = sum(1 for r in records if {"u", "t", "p"} & r.keys())
+    write_atomic(args.out, {"version": VERSION, "built": built, "categories": names, "files": records})
+    details = args.details or os.path.join(os.path.dirname(os.path.abspath(args.out)), "details.json")
+    write_atomic(details, {"version": VERSION, "built": built, "descriptions": {f["name"]: f["description"] for f in files}})
+    print(f"{overrides} files keep explicit URLs")
     write_atomic(args.cache, kinds)
     print(f"{len(files)} files, {fetched} SVGs downloaded to classify, written to {args.out}")
 

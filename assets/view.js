@@ -1,4 +1,4 @@
-import { loadCatalog, viewUrl } from './commons.js';
+import { loadCatalog, loadDetails, viewUrl } from './commons.js';
 import { liveFrame } from './live.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +40,7 @@ async function mount(file) {
 function describe(file, files) {
   document.title = `${file.name} · Interactive SVG`;
   $('title').textContent = file.name;
-  $('description').textContent = file.description || 'No description on Commons.';
+  $('description').textContent = file.description || '…';
   $('artist').textContent = file.artist || 'Unknown';
   const lic = $('license');
   lic.textContent = file.license || 'See Commons';
@@ -82,6 +82,10 @@ try {
   if (!file) throw new Error('not in category');
   describe(file, files);
   controls(file);
+  // The description arrives in parallel with the drawing, never ahead of it.
+  loadDetails([file])
+    .catch(() => {})
+    .then(() => { $('description').textContent = file.description || 'No description on Commons.'; });
   await mount(file);
   document.body.classList.remove('loading');
 } catch (err) {

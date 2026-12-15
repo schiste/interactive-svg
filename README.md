@@ -6,7 +6,10 @@ on Wikimedia Commons, for the Toolforge tool `interactive-svg`
 
 It is a static site: no server code. The browser reads `catalog.json` (built hourly on Toolforge
 by `tools/build_catalog.py`, falling back to the live Commons API if it is missing) and fetches
-each SVG from `upload.wikimedia.org`.
+each SVG from `upload.wikimedia.org`. The catalogue holds only what the cards need, about 11 KB
+gzipped: URLs are rebuilt from each file's hash directory and encoded name, and descriptions live
+in `details.json`, fetched after first paint for search and in parallel on detail pages.
+Toolforge is far from most visitors and slow per byte, so bytes on the critical path matter most.
 
 ## How the SVGs run live
 

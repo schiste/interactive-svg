@@ -1,4 +1,4 @@
-import { loadCatalog, viewUrl } from './commons.js';
+import { loadCatalog, loadDetails, viewUrl } from './commons.js';
 import { liveFrame } from './live.js';
 
 const grid = document.getElementById('grid');
@@ -181,6 +181,9 @@ try {
   search.addEventListener('input', render);
   render();
   document.body.classList.remove('loading');
+  // Descriptions only feed search: fetch them once the first screen is painted.
+  const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
+  idle(() => loadDetails(catalog.files).then(() => { if (search.value.trim()) render(); }).catch((e) => console.warn(e)));
 } catch (err) {
   grid.innerHTML = '<p class="error">Could not reach Wikimedia Commons. Try again in a moment.</p>';
   console.error(err);

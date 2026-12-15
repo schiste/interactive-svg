@@ -3,7 +3,8 @@
 
 export const ROOT_CATEGORY = 'Category:Interactive SVG';
 const API = 'https://commons.wikimedia.org/w/api.php';
-const CACHE_KEY = 'isvg:catalog:v3'; // v3: kinds from catalog.json; drops older caches
+const CACHE_KEY = 'isvg:catalog:v4'; // v4: compact catalog.json; drops older caches
+const DETAILS_KEY = 'isvg:details:v1';
 const CACHE_TTL_MS = 60 * 60 * 1000; // one hour
 
 async function api(params) {
@@ -102,18 +103,63 @@ async function fetchCatalog() {
   return { categories: cats.map((c) => c.replace(/^Category:/, '')), files };
 }
 
-// catalog.json is built hourly on Toolforge by tools/build_catalog.py: one same-origin
-// request instead of a dozen API round trips, with each file's kind already known.
+const UPLOAD = 'https://upload.wikimedia.org/wikipedia/commons/';
+const THUMB = 'https://thumb.wikimedia.org/wikipedia/commons/thumb/';
+const PAGE = 'https://commons.wikimedia.org/wiki/File:';
+
+// catalog.json records are compact (see compact() in tools/build_catalog.py): URLs are rebuilt
+// from the hash directory and encoded file name, unless the record carries an override.
+function expand(r, categories) {
+  return {
+    title: `File:${r.n}.svg`,
+    name: r.n,
+    url: safeUrl(r.u || `${UPLOAD}${r.h}/${r.f}`),
+    thumb: safeUrl(r.t || `${THUMB}${r.h}/${r.f}/500px-${r.f}.png`),
+    page: safeUrl(r.p || `${PAGE}${r.f}`),
+    width: r.w,
+    height: r.ht,
+    size: r.s,
+    description: '', // details.json, loaded off the critical path
+    artist: r.a || '',
+    license: r.l || '',
+    licenseUrl: safeUrl(r.lu),
+    collections: (r.c || []).map((i) => categories[i]).filter(Boolean),
+    kind: r.k || null,
+  };
+}
+
+const getJson = async (path) => {
+  const res = await fetch(path, { cache: 'no-cache' }); // revalidates: cheap 304 when unchanged
+  if (!res.ok) throw new Error(`${path} ${res.status}`);
+  return res.json();
+};
+
+// Built hourly on Toolforge by tools/build_catalog.py: one small same-origin request instead
+// of a dozen API round trips, with each file's kind already known.
 async function prebuiltCatalog() {
-  const res = await fetch('catalog.json', { cache: 'no-cache' }); // revalidates: cheap 304 when unchanged
-  if (!res.ok) throw new Error(`catalog.json ${res.status}`);
-  const c = await res.json();
-  if (c.version !== 1 || !Array.isArray(c.files) || !c.files.length) throw new Error('catalog.json malformed');
-  for (const f of c.files) {
-    for (const k of ['url', 'thumb', 'page', 'licenseUrl']) f[k] = safeUrl(f[k]);
-  }
-  c.files = c.files.filter((f) => f.url);
-  return c;
+  const c = await getJson('catalog.json');
+  if (c.version !== 2 || !Array.isArray(c.files) || !c.files.length) throw new Error('catalog.json malformed');
+  const files = c.files.map((r) => expand(r, c.categories)).filter((f) => f.url);
+  return { categories: c.categories, files };
+}
+
+// Descriptions: needed for search and the detail page, not to paint the gallery.
+let detailsPromise = null;
+export function loadDetails(files) {
+  detailsPromise ??= (async () => {
+    try {
+      const hit = JSON.parse(localStorage.getItem(DETAILS_KEY) || 'null');
+      if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.descriptions;
+    } catch { /* refetch */ }
+    const d = await getJson('details.json');
+    if (d.version !== 2 || typeof d.descriptions !== 'object') throw new Error('details.json malformed');
+    try { localStorage.setItem(DETAILS_KEY, JSON.stringify({ at: Date.now(), descriptions: d.descriptions })); } catch { /* quota */ }
+    return d.descriptions;
+  })();
+  return detailsPromise.then((descriptions) => {
+    for (const f of files) if (!f.description) f.description = String(descriptions[f.name] || '');
+    return files;
+  });
 }
 
 export async function loadCatalog() {
