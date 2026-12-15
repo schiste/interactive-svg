@@ -3,7 +3,7 @@
 
 export const ROOT_CATEGORY = 'Category:Interactive SVG';
 const API = 'https://commons.wikimedia.org/w/api.php';
-const CACHE_KEY = 'isvg:catalog:v1';
+const CACHE_KEY = 'isvg:catalog:v2'; // v2: URLs sanitized; drops caches built before that
 const CACHE_TTL_MS = 60 * 60 * 1000; // one hour
 
 async function api(params) {
@@ -42,6 +42,16 @@ function plain(html) {
   return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
+// Metadata is wiki-editable: only http(s) URLs may reach an href, src or CSS url().
+function safeUrl(value) {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : '';
+  } catch {
+    return '';
+  }
+}
+
 async function filesIn(category) {
   const files = [];
   await apiAll(
@@ -53,21 +63,21 @@ async function filesIn(category) {
     (d) => {
       for (const p of d.query?.pages || []) {
         const ii = p.imageinfo?.[0];
-        if (!ii || ii.mime !== 'image/svg+xml') continue;
+        if (!ii || ii.mime !== 'image/svg+xml' || !safeUrl(ii.url)) continue;
         const m = ii.extmetadata || {};
         files.push({
           title: p.title,
           name: p.title.replace(/^File:/, '').replace(/\.svg$/i, ''),
-          url: ii.url.split('?')[0],
-          thumb: ii.thumburl,
+          url: safeUrl(ii.url.split('?')[0]),
+          thumb: safeUrl(ii.thumburl),
           width: ii.width,
           height: ii.height,
           size: ii.size,
-          page: ii.descriptionurl,
+          page: safeUrl(ii.descriptionurl),
           description: plain(m.ImageDescription?.value),
           artist: plain(m.Artist?.value),
           license: plain(m.LicenseShortName?.value),
-          licenseUrl: m.LicenseUrl?.value || '',
+          licenseUrl: safeUrl(m.LicenseUrl?.value),
           date: plain(m.DateTimeOriginal?.value),
           collections: [category.replace(/^Category:/, '')],
         });
