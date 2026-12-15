@@ -21,10 +21,9 @@ a { color: inherit; }
 
 /* ---- Hero & toolbar --------------------------------------------------------------- */
 .hero { padding: clamp(2.5rem, 7vw, 6rem) clamp(1rem, 5vw, 4rem) 1.5rem; max-width: 1400px; margin: 0 auto; }
-.eyebrow { color: var(--accent); letter-spacing: .08em; text-transform: uppercase; font-size: .75rem; margin: 0 0 1rem; }
 h1 { font-family: var(--serif); font-weight: 500; font-size: clamp(2.5rem, 7vw, 5.5rem); line-height: 1; margin: 0; letter-spacing: -.02em; }
 h1 em { color: var(--accent); }
-.lede { max-width: 46ch; color: var(--muted); font-size: 1.1rem; margin: 1.25rem 0 2rem; }
+.lede { max-width: 60ch; color: var(--muted); font-size: 1.1rem; margin: 1.25rem 0 2rem; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; position: sticky; top: 0; }
 .search input {
