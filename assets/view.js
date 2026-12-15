@@ -4,10 +4,17 @@ import { liveFrame } from './live.js';
 const $ = (id) => document.getElementById(id);
 const KIND_TEXT = {
   script: 'Scripted: click, hover or type inside the drawing.',
-  smil: 'SMIL animation: it plays by itself, and some react to clicks.',
-  css: 'CSS interaction: hover or click its parts.',
+  smil: 'SMIL animation: some parts play by themselves, others start when clicked or hovered.',
+  css: 'Hover its parts to reveal what they highlight.',
   static: 'No interactive markup detected.',
 };
+
+// The demo tour inside the frame reports its state (see assets/demo.js).
+function tourState(kind, { isvgDemo, targets }) {
+  if (isvgDemo === 'playing') return `Playing a demo of its ${targets} interactive parts. Move the pointer over the drawing to take over.`;
+  if (isvgDemo === 'stopped') return `Your turn: ${KIND_TEXT[kind].charAt(0).toLowerCase()}${KIND_TEXT[kind].slice(1)}`;
+  return KIND_TEXT[kind];
+}
 
 const name = new URLSearchParams(location.search).get('file') || '';
 let handle = null;
@@ -18,8 +25,16 @@ async function mount(file) {
   $('stage').classList.remove('is-live');
   handle = await liveFrame(file.url, { fit, title: file.name });
   $('stage').append(handle.frame);
-  handle.frame.addEventListener('load', () => $('stage').classList.add('is-live'), { once: true });
+  handle.frame.addEventListener('load', () => {
+    $('stage').classList.add('is-live');
+    performance.mark('isvg:live');
+  }, { once: true });
   $('kind').textContent = KIND_TEXT[handle.kind];
+  const kind = handle.kind;
+  const frame = handle.frame;
+  onmessage = (e) => {
+    if (e.source === frame.contentWindow && e.data && e.data.isvgDemo) $('kind').textContent = tourState(kind, e.data);
+  };
 }
 
 function describe(file, files) {

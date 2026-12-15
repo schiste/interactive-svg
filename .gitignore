@@ -1,1 +1,3 @@
 .DS_Store
+# built on Toolforge by tools/build_catalog.py
+catalog.json

@@ -4,8 +4,9 @@ A live gallery of [Category:Interactive SVG](https://commons.wikimedia.org/wiki/
 on Wikimedia Commons, for the Toolforge tool `interactive-svg`
 (<https://interactive-svg.toolforge.org/>).
 
-It is a static site: no server code. The browser reads the category from the Commons API and
-fetches each SVG from `upload.wikimedia.org`.
+It is a static site: no server code. The browser reads `catalog.json` (built hourly on Toolforge
+by `tools/build_catalog.py`, falling back to the live Commons API if it is missing) and fetches
+each SVG from `upload.wikimedia.org`.
 
 ## How the SVGs run live
 
@@ -19,6 +20,15 @@ An SVG only runs its scripts, SMIL and CSS interaction when it is a document, no
   its storage or its cookies. `test/live-test.html` proves both (expect `"reached":"isolated"`,
   `"storage":"no storage"`, `"origin":"null"`).
 
+## The demo tour
+
+Most files wait for the reader: in the category, 108 react only to CSS `:hover` and most SMIL
+files start on `begin="x.click"` or `x.mouseover`, so nothing moves until someone interacts.
+`assets/demo.js` is injected into each running copy and tours the parts that react: SMIL event
+targets, inline `onclick`/`onmouseover` handlers, and elements hovered by `:hover` rules (copied
+as `.isvg-demo` rules, since script cannot set `:hover`). It never triggers anything inside a
+link. A real pointer, key or wheel event stops it, and the detail page says so.
+
 ## Pages
 
 - `index.html`: the gallery. Cards on screen go live (at most 8 at once, files over 600 KB only on
@@ -27,6 +37,20 @@ An SVG only runs its scripts, SMIL and CSS interaction when it is a document, no
   actual size, full screen, credits and licence from Commons, and previous/next (arrow keys).
 
 The catalogue is cached in `localStorage` for an hour.
+
+## Performance
+
+`bench/bench.mjs` loads a page cold in a fresh headless Chrome profile and reports the page's
+own `isvg:*` performance marks, network bytes by kind, and main-thread blocking:
+
+```sh
+node bench/bench.mjs http://127.0.0.1:8791/ 3 10
+```
+
+Cold medians on 2026-12-15, before → after the catalogue, preload hints and thumbnail changes:
+gallery catalogue 1330 → ~160 ms, first thumbnail 1706 → ~320 ms, first live card 1817 → ~420 ms;
+detail page live 1136–1365 → 175–392 ms. Commons latency varies a lot between runs: compare
+variants interleaved, not one after another.
 
 ## Run locally
 
@@ -44,4 +68,13 @@ git clone https://github.com/schiste/interactive-svg ~/public_html
 toolforge webservice php8.2 start             # lighttpd serves ~/public_html as static files
 ```
 
-To update later: `cd ~/public_html && git pull`. Static files need no webservice restart.
+Build the catalogue once, then hourly (a scheduled job on Toolforge's Python image):
+
+```sh
+toolforge jobs run catalog-once --image python3.13 --wait \
+  --command "python3 /data/project/interactive-svg/public_html/tools/build_catalog.py --out /data/project/interactive-svg/public_html/catalog.json --cache /data/project/interactive-svg/catalog-cache.json"
+toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" \
+  --command "python3 /data/project/interactive-svg/public_html/tools/build_catalog.py --out /data/project/interactive-svg/public_html/catalog.json --cache /data/project/interactive-svg/catalog-cache.json"
+```
+
+To update the site later: `cd ~/public_html && git pull`. Static files need no webservice restart.

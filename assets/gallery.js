@@ -5,7 +5,7 @@ const grid = document.getElementById('grid');
 const search = document.getElementById('search');
 const chips = document.getElementById('chips');
 const count = document.getElementById('count');
-const KIND_LABEL = { script: 'Scripted', smil: 'SMIL', css: 'CSS', static: 'Static' };
+const KIND_LABEL = { script: 'Scripted', smil: 'Animated', css: 'Hover', static: 'Static' };
 
 // ---- Live budget ---------------------------------------------------------------------
 // Running every SVG at once would load 7 MB and dozens of scripts. Cards go live while
@@ -56,7 +56,10 @@ async function goLive(card, file) {
     if (!live.has(card)) return handle.dispose(); // left the screen while loading
     live.set(card, handle);
     card.querySelector('.stage').append(handle.frame);
-    handle.frame.addEventListener('load', () => card.classList.add('is-live'), { once: true });
+    handle.frame.addEventListener('load', () => {
+      card.classList.add('is-live');
+      performance.mark('isvg:live'); // timing marks: read by bench/ and devtools
+    }, { once: true });
     setKind(card, handle.kind);
   } catch {
     live.delete(card);
@@ -93,7 +96,13 @@ const visible = new IntersectionObserver((entries) => {
 }, { rootMargin: '100px', threshold: 0.35 });
 
 // ---- Cards -----------------------------------------------------------------------------
-function card(file) {
+// Commons pre-renders standard widths only (330, 500...); other widths are refused.
+function thumbSrcset(thumb) {
+  if (!/\/500px-[^/]+$/.test(thumb)) return '';
+  return `${thumb.replace('/500px-', '/330px-')} 330w, ${thumb} 500w`;
+}
+
+function card(file, index) {
   const a = document.createElement('a');
   a.className = 'card';
   a.href = viewUrl(file);
@@ -107,9 +116,21 @@ function card(file) {
     </div>
     <span class="badge" hidden></span>
     <span class="pulse" aria-hidden="true"></span>`;
-  a.querySelector('img').src = file.thumb;
+  const img = a.querySelector('img');
+  img.addEventListener('load', () => performance.mark('isvg:thumb'), { once: true });
+  if (index < 8) { // above the fold: don't wait for lazy-load layout, fetch first
+    img.loading = 'eager';
+    img.fetchPriority = 'high';
+  }
+  const srcset = thumbSrcset(file.thumb);
+  if (srcset) {
+    img.srcset = srcset;
+    img.sizes = '(max-width: 600px) 100vw, 330px';
+  }
+  img.src = file.thumb;
   a.querySelector('h3').textContent = file.name;
   a.querySelector('.sub').textContent = [file.artist, file.license].filter(Boolean).join(' · ');
+  if (file.kind) setKind(a, file.kind);
   a.addEventListener('pointerenter', () => {
     if (shouldGoLive(file, { hovered: true })) goLive(a, file);
   });
@@ -153,7 +174,8 @@ function chip(label, n) {
 
 try {
   catalog = await loadCatalog();
-  grid.replaceChildren(...catalog.files.map(card));
+  performance.mark('isvg:catalog');
+  grid.replaceChildren(...catalog.files.map((f, i) => card(f, i)));
   chips.replaceChildren(...catalog.categories.map((c, i) =>
     chip(c, i === 0 ? catalog.files.length : catalog.files.filter((f) => f.collections.includes(c)).length)));
   search.addEventListener('input', render);

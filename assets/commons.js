@@ -3,7 +3,7 @@
 
 export const ROOT_CATEGORY = 'Category:Interactive SVG';
 const API = 'https://commons.wikimedia.org/w/api.php';
-const CACHE_KEY = 'isvg:catalog:v2'; // v2: URLs sanitized; drops caches built before that
+const CACHE_KEY = 'isvg:catalog:v3'; // v3: kinds from catalog.json; drops older caches
 const CACHE_TTL_MS = 60 * 60 * 1000; // one hour
 
 async function api(params) {
@@ -102,12 +102,29 @@ async function fetchCatalog() {
   return { categories: cats.map((c) => c.replace(/^Category:/, '')), files };
 }
 
+// catalog.json is built hourly on Toolforge by tools/build_catalog.py: one same-origin
+// request instead of a dozen API round trips, with each file's kind already known.
+async function prebuiltCatalog() {
+  const res = await fetch('catalog.json', { cache: 'no-cache' }); // revalidates: cheap 304 when unchanged
+  if (!res.ok) throw new Error(`catalog.json ${res.status}`);
+  const c = await res.json();
+  if (c.version !== 1 || !Array.isArray(c.files) || !c.files.length) throw new Error('catalog.json malformed');
+  for (const f of c.files) {
+    for (const k of ['url', 'thumb', 'page', 'licenseUrl']) f[k] = safeUrl(f[k]);
+  }
+  c.files = c.files.filter((f) => f.url);
+  return c;
+}
+
 export async function loadCatalog() {
   try {
     const hit = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
     if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.catalog;
   } catch { /* corrupt or unavailable storage: refetch */ }
-  const catalog = await fetchCatalog();
+  const catalog = await prebuiltCatalog().catch((err) => {
+    console.warn('Falling back to the Commons API:', err.message);
+    return fetchCatalog();
+  });
   try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), catalog })); } catch { /* quota */ }
   return catalog;
 }
