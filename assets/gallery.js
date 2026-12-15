@@ -1,0 +1,165 @@
+import { loadCatalog, viewUrl } from './commons.js';
+import { liveFrame } from './live.js';
+
+const grid = document.getElementById('grid');
+const search = document.getElementById('search');
+const chips = document.getElementById('chips');
+const count = document.getElementById('count');
+const KIND_LABEL = { script: 'Scripted', smil: 'SMIL', css: 'CSS', static: 'Static' };
+
+// ---- Live budget ---------------------------------------------------------------------
+// Running every SVG at once would load 7 MB and dozens of scripts. Cards go live while
+// they are on screen, and only up to a budget; the rest keep their Commons thumbnail.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const MAX_LIVE = 8;
+const MAX_AUTO_BYTES = 600 * 1024; // bigger files go live only on hover
+const PREF_KEY = 'isvg:autoplay';
+const live = new Map(); // card -> handle
+const onScreen = new Set(); // cards currently in view, live or not
+
+// Autoplay follows the reduced-motion setting until the visitor flips the toggle.
+let autoplay = (() => {
+  const saved = localStorage.getItem(PREF_KEY);
+  return saved === null ? !reducedMotion : saved === 'on';
+})();
+
+// Decides whether a card that just became visible should start running.
+function shouldGoLive(file, { hovered }) {
+  if (live.size >= MAX_LIVE) return false;
+  if (hovered) return true;
+  if (!autoplay) return false;
+  return file.size <= MAX_AUTO_BYTES;
+}
+
+function wakeVisible() {
+  for (const card of onScreen) {
+    if (!card.hidden && shouldGoLive(card.file, { hovered: false })) goLive(card, card.file);
+  }
+}
+
+const toggle = document.getElementById('autoplay');
+function syncToggle() { toggle.setAttribute('aria-pressed', String(autoplay)); }
+syncToggle();
+toggle.addEventListener('click', () => {
+  autoplay = !autoplay;
+  localStorage.setItem(PREF_KEY, autoplay ? 'on' : 'off');
+  syncToggle();
+  if (autoplay) wakeVisible();
+  else for (const card of [...live.keys()]) goStill(card);
+});
+
+async function goLive(card, file) {
+  if (live.has(card)) return;
+  live.set(card, null); // reserve the slot while fetching
+  try {
+    const handle = await liveFrame(file.url, { interactive: false, title: file.name });
+    if (!live.has(card)) return handle.dispose(); // left the screen while loading
+    live.set(card, handle);
+    card.querySelector('.stage').append(handle.frame);
+    handle.frame.addEventListener('load', () => card.classList.add('is-live'), { once: true });
+    setKind(card, handle.kind);
+  } catch {
+    live.delete(card);
+    card.classList.add('is-error');
+  }
+}
+
+function goStill(card) {
+  const handle = live.get(card);
+  live.delete(card);
+  card.classList.remove('is-live');
+  handle?.dispose();
+}
+
+function setKind(card, kind) {
+  card.dataset.kind = kind;
+  const badge = card.querySelector('.badge');
+  badge.textContent = KIND_LABEL[kind];
+  badge.hidden = false;
+}
+
+const visible = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const card = e.target;
+    if (e.isIntersecting) {
+      onScreen.add(card);
+      if (shouldGoLive(card.file, { hovered: false })) goLive(card, card.file);
+    } else {
+      onScreen.delete(card);
+      goStill(card);
+      wakeVisible(); // a slot freed up: give it to another visible card
+    }
+  }
+}, { rootMargin: '100px', threshold: 0.35 });
+
+// ---- Cards -----------------------------------------------------------------------------
+function card(file) {
+  const a = document.createElement('a');
+  a.className = 'card';
+  a.href = viewUrl(file);
+  a.file = file;
+  a.style.setProperty('--ratio', `${file.width} / ${file.height}`);
+  a.innerHTML = `
+    <div class="stage"><img alt="" loading="lazy" decoding="async"></div>
+    <div class="meta">
+      <h3></h3>
+      <p class="sub"></p>
+    </div>
+    <span class="badge" hidden></span>
+    <span class="pulse" aria-hidden="true"></span>`;
+  a.querySelector('img').src = file.thumb;
+  a.querySelector('h3').textContent = file.name;
+  a.querySelector('.sub').textContent = [file.artist, file.license].filter(Boolean).join(' · ');
+  a.addEventListener('pointerenter', () => {
+    if (shouldGoLive(file, { hovered: true })) goLive(a, file);
+  });
+  visible.observe(a);
+  return a;
+}
+
+// ---- Filtering -------------------------------------------------------------------------
+let catalog;
+let collection = 'All';
+
+function render() {
+  const q = search.value.trim().toLowerCase();
+  let shown = 0;
+  for (const c of grid.children) {
+    const f = c.file;
+    const ok = (collection === 'All' || f.collections.includes(collection))
+      && (!q || `${f.name} ${f.description} ${f.artist}`.toLowerCase().includes(q));
+    c.hidden = !ok;
+    if (ok) shown++;
+    else goStill(c);
+  }
+  count.textContent = `${shown} of ${catalog.files.length}`;
+  wakeVisible();
+}
+
+function chip(label, n) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'chip';
+  b.textContent = label === catalog.categories[0] ? 'All' : label;
+  b.dataset.count = n;
+  b.setAttribute('aria-pressed', String(b.textContent === collection));
+  b.addEventListener('click', () => {
+    collection = b.textContent;
+    for (const o of chips.children) o.setAttribute('aria-pressed', String(o === b));
+    render();
+  });
+  return b;
+}
+
+try {
+  catalog = await loadCatalog();
+  grid.replaceChildren(...catalog.files.map(card));
+  chips.replaceChildren(...catalog.categories.map((c, i) =>
+    chip(c, i === 0 ? catalog.files.length : catalog.files.filter((f) => f.collections.includes(c)).length)));
+  search.addEventListener('input', render);
+  render();
+  document.body.classList.remove('loading');
+} catch (err) {
+  grid.innerHTML = '<p class="error">Could not reach Wikimedia Commons. Try again in a moment.</p>';
+  console.error(err);
+}

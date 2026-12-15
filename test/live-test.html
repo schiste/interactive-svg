@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>live.js self-test</title>
+<pre id="out">pending</pre>
+<div id="box" style="width:300px;height:200px;position:relative"></div>
+<div id="probe" style="height:50px;background:#ccc">observer probe</div>
+<script type="module">
+  import { liveFrame } from '../assets/live.js';
+  const out = document.getElementById('out');
+  const result = { script: 'did not run', observer: 'did not fire' };
+  const show = () => { out.textContent = JSON.stringify(result); };
+  addEventListener('message', (e) => { Object.assign(result, { script: 'ran' }, e.data); show(); });
+  new IntersectionObserver((es) => { if (es[0].isIntersecting) { result.observer = 'fired'; show(); } })
+    .observe(document.getElementById('probe'));
+  const h = await liveFrame('./fixture.svg', { title: 'fixture' });
+  result.kind = h.kind;
+  document.getElementById('box').append(h.frame);
+  show();
+</script>

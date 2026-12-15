@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interactive SVG · a live gallery from Wikimedia Commons</title>
+  <meta name="description" content="Every file in Wikimedia Commons' Interactive SVG category, running live.">
+  <link rel="stylesheet" href="assets/app.css">
+  <script type="module" src="assets/gallery.js"></script>
+</head>
+<body class="loading">
+  <header class="hero">
+    <p class="eyebrow">Wikimedia Commons · Category:Interactive SVG</p>
+    <h1>Drawings that <em>move</em>.</h1>
+    <p class="lede">Scripted, animated and clickable vector images uploaded to Commons, running live in your
+      browser. Hover a card to wake it; open one to play with it.</p>
+    <div class="toolbar">
+      <label class="search">
+        <span class="sr-only">Search</span>
+        <input id="search" type="search" placeholder="Search titles, authors, descriptions" autocomplete="off">
+      </label>
+      <div id="chips" class="chips" role="group" aria-label="Collections"></div>
+      <span id="count" class="count" aria-live="polite"></span>
+      <button id="autoplay" type="button" class="chip toggle" aria-pressed="true">Live previews</button>
+    </div>
+  </header>
+
+  <main id="grid" class="grid" aria-busy="false">
+    <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+    <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+  </main>
+
+  <footer class="foot">
+    Files and descriptions come from <a href="https://commons.wikimedia.org/wiki/Category:Interactive_SVG">Wikimedia Commons</a>
+    under their own licences, credited on each card. Each one runs in a sandboxed frame with no access to this page.
+  </footer>
+</body>
+</html>

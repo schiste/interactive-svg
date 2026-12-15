@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interactive SVG</title>
+  <link rel="stylesheet" href="assets/app.css">
+  <script type="module" src="assets/view.js"></script>
+</head>
+<body class="loading view">
+  <nav class="crumbs"><a href="./">← All interactive SVGs</a></nav>
+
+  <main class="detail">
+    <section class="stage-wrap">
+      <div id="stage" class="stage big"></div>
+      <div class="controls">
+        <button id="restart" type="button">Restart</button>
+        <button id="fit" type="button">Actual size</button>
+        <button id="fullscreen" type="button">Full screen</button>
+        <span id="kind" class="kind"></span>
+      </div>
+    </section>
+
+    <aside class="info">
+      <h1 id="title">Loading…</h1>
+      <p id="description" class="description"></p>
+      <dl>
+        <dt>Author</dt><dd id="artist"></dd>
+        <dt>Licence</dt><dd><a id="license" rel="license noopener"></a></dd>
+        <dt>Size</dt><dd id="dims"></dd>
+      </dl>
+      <p class="links">
+        <a id="commons" class="button primary">View on Commons</a>
+        <a id="raw" class="button">Open the raw file</a>
+      </p>
+      <p class="note">This drawing runs in a sandboxed frame: its scripts work, but they cannot reach this page.</p>
+    </aside>
+  </main>
+
+  <nav class="pager">
+    <a id="prev"><small>← Previous</small><span></span></a>
+    <a id="next"><small>Next →</small><span></span></a>
+  </nav>
+</body>
+</html>

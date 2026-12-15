@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+  <rect id="r" width="200" height="100" fill="red"/>
+  <script><![CDATA[
+    document.getElementById('r').setAttribute('fill', 'green');
+    var reached = 'isolated';
+    try { reached = parent.document.title ? 'LEAK: parent readable' : 'isolated'; } catch (e) {}
+    var storage = 'no storage';
+    try { localStorage.length; storage = 'LEAK: storage readable'; } catch (e) {}
+    parent.postMessage({ ran: true, reached: reached, storage: storage, origin: String(self.origin) }, '*');
+  ]]></script>
+</svg>
