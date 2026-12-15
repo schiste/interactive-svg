@@ -128,8 +128,10 @@ function expand(r, categories) {
   };
 }
 
+// Data files sit next to the assets, wherever they are served from (see the HTML bootstrap).
+// Default cache mode, so the fetch reuses the HTML's <link rel=preload> of catalog.json.
 const getJson = async (path) => {
-  const res = await fetch(path, { cache: 'no-cache' }); // revalidates: cheap 304 when unchanged
+  const res = await fetch(new URL(`../${path}`, import.meta.url));
   if (!res.ok) throw new Error(`${path} ${res.status}`);
   return res.json();
 };

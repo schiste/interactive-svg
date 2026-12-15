@@ -4,14 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Interactive SVG</title>
-  <link rel="stylesheet" href="assets/app.css">
   <link rel="preconnect" href="https://thumb.wikimedia.org">
   <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
-  <link rel="modulepreload" href="assets/commons.js">
-  <link rel="modulepreload" href="assets/live.js">
-  <link rel="modulepreload" href="assets/demo.js">
-  <link rel="modulepreload" href="assets/view.js">
-  <script type="module" src="assets/view.js"></script>
+  <script>
+    // Deployed, static files come from Toolforge's nginx static host, which answered in
+    // 0.43-0.52 s where the tool's web service took 1.0-1.8 s (2026-12-15). Locally, from here.
+    (function (entry) {
+      var base = location.hostname === 'interactive-svg.toolforge.org' ? 'https://tools-static.wmflabs.org/interactive-svg/' : '';
+      var a = base + 'assets/';
+      document.write(
+        '<link rel="stylesheet" href="' + a + 'app.css">' +
+        '<link rel="preload" href="' + base + 'catalog.json" as="fetch" crossorigin>' +
+        ['commons.js', 'live.js', 'demo.js', entry].map(function (m) { return '<link rel="modulepreload" href="' + a + m + '">'; }).join('') +
+        '<script type="module" src="' + a + entry + '"><\/script>');
+    })('view.js');
+  </script>
 </head>
 <body class="loading view">
   <nav class="crumbs"><a href="./">← All interactive SVGs</a></nav>

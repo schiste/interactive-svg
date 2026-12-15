@@ -64,20 +64,29 @@ python3 -m http.server 8791 --bind 127.0.0.1
 
 ## Deploy to Toolforge
 
+One checkout serves both hosts: `~/www/static` is what `tools-static.wmflabs.org/interactive-svg/`
+serves (CSS, JS, `catalog.json`, `details.json`), and `~/public_html` is a symlink to it, so the
+tool's web service serves the HTML pages. The pages load their static files from tools-static
+when served from `interactive-svg.toolforge.org` (see the bootstrap in the `<head>`), because it
+answers about twice as fast; anywhere else they load them from the page's own origin.
+
 ```sh
 ssh login.toolforge.org
 become interactive-svg
-git clone https://github.com/schiste/interactive-svg ~/public_html
-toolforge webservice php8.2 start             # lighttpd serves ~/public_html as static files
+git clone https://github.com/schiste/interactive-svg ~/www/static
+ln -s www/static ~/public_html
+toolforge webservice php8.2 start
 ```
 
 Build the catalogue once, then hourly (a scheduled job on Toolforge's Python image):
 
 ```sh
-toolforge jobs run catalog-once --image python3.13 --wait \
-  --command "python3 /data/project/interactive-svg/public_html/tools/build_catalog.py --out /data/project/interactive-svg/public_html/catalog.json --cache /data/project/interactive-svg/catalog-cache.json"
-toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" \
-  --command "python3 /data/project/interactive-svg/public_html/tools/build_catalog.py --out /data/project/interactive-svg/public_html/catalog.json --cache /data/project/interactive-svg/catalog-cache.json"
+CMD="python3 /data/project/interactive-svg/www/static/tools/build_catalog.py --out /data/project/interactive-svg/www/static/catalog.json --cache /data/project/interactive-svg/catalog-cache.json"
+toolforge jobs run catalog-once --image python3.13 --wait --command "$CMD"
+toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" --command "$CMD"
 ```
 
-To update the site later: `cd ~/public_html && git pull`. Static files need no webservice restart.
+To update the site later: `git -C ~/www/static pull --ff-only`. Static files need no restart.
+tools-static sends no Cache-Control, so browsers may keep an unchanged-looking asset for a
+while after a deploy (heuristic caching); the catalogue's version check falls back to the API
+if old code meets a new format.
