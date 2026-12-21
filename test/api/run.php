@@ -377,7 +377,10 @@ test('a token Commons refuses is refreshed once', function () use ($config, $now
 test('a refused refresh signs out; an outage does not', function () use ($config, $now) {
     $old = ['tokens' => ['access' => 'AT', 'refresh' => 'RT', 'expires' => 0]];
     $session = signedIn($now, $old);
-    refuses(401, fn () => (new Publisher($config, (new FakeHttp())->will(400, ['error' => 'invalid_grant']), $now))->stash($session, svg(), 'a.svg'));
+    // Not an arrow function: those capture $session by value and would hide the sign-out.
+    refuses(401, function () use ($config, $now, &$session) {
+        (new Publisher($config, (new FakeHttp())->will(400, ['error' => 'invalid_grant']), $now))->stash($session, svg(), 'a.svg');
+    });
     same([], $session);
     $session = signedIn($now, $old);
     refuses(502, fn () => (new Publisher($config, (new FakeHttp())->will(503), $now))->stash($session, svg(), 'a.svg'));
