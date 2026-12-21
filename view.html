@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Interactive SVG</title>
   <link rel="preconnect" href="https://thumb.wikimedia.org">
   <link rel="preconnect" href="https://upload.wikimedia.org" crossorigin>
@@ -15,23 +16,31 @@
       document.write(
         '<link rel="stylesheet" href="' + a + 'app.css">' +
         '<link rel="preload" href="' + base + 'catalog.json" as="fetch" crossorigin>' +
-        ['commons.js', 'live.js', 'demo.js', entry].map(function (m) { return '<link rel="modulepreload" href="' + a + m + '">'; }).join('') +
+        ['commons.js', 'live.js', 'demo.js', 'card.js', entry].map(function (m) { return '<link rel="modulepreload" href="' + a + m + '">'; }).join('') +
         '<script type="module" src="' + a + entry + '"><\/script>');
     })('view.js');
   </script>
 </head>
 <body class="loading view">
-  <nav class="crumbs"><a href="./">← All interactive SVGs</a></nav>
+  <header class="site">
+    <nav class="crumbs" aria-label="Gallery"><a id="back" class="brand" href="./">← All drawings</a></nav>
+    <nav class="pager" aria-label="Previous and next drawing">
+      <a id="prev" rel="prev"><small>← Previous</small> <span></span></a>
+      <a id="next" rel="next"><small>Next →</small> <span></span></a>
+    </nav>
+    <a class="publish" href="publish.html">Publish yours</a>
+  </header>
 
   <main class="detail">
-    <section class="stage-wrap">
-      <div id="stage" class="stage big"></div>
+    <section class="stage-wrap" aria-label="The drawing, running">
+      <div class="artboard"><div id="stage" class="stage big"></div></div>
       <div class="controls">
         <button id="restart" type="button">Restart</button>
         <button id="fit" type="button">Actual size</button>
         <button id="fullscreen" type="button">Full screen</button>
-        <span id="kind" class="kind"></span>
+        <button id="copy" type="button">Copy link</button>
       </div>
+      <p id="status" class="status" role="status"><span id="kind" class="kind">Starting the drawing.</span></p>
     </section>
 
     <aside class="info">
@@ -40,6 +49,8 @@
       <dl>
         <dt>Author</dt><dd id="artist"></dd>
         <dt>Licence</dt><dd><a id="license" rel="license noopener"></a></dd>
+        <dt>Kind</dt><dd id="kind-name"></dd>
+        <dt>Collection</dt><dd id="collections"></dd>
         <dt>Size</dt><dd id="dims"></dd>
       </dl>
       <p class="links">
@@ -50,10 +61,11 @@
     </aside>
   </main>
 
-  <nav class="pager">
-    <a id="prev"><small>← Previous</small><span></span></a>
-    <a id="next"><small>Next →</small><span></span></a>
-  </nav>
+  <section id="related" class="related" hidden>
+    <div class="related-head"><h2 id="related-title"></h2> <a id="related-all"></a></div>
+    <div id="related-grid" class="grid"></div>
+  </section>
+
   <footer class="foot"><a href="https://github.com/schiste/interactive-svg">Source code on GitHub</a></footer>
 </body>
 </html>
