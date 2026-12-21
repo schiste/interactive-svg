@@ -1,0 +1,69 @@
+# Publishing scripted SVGs through Commons: the contract
+
+Commons rejects SVGs that contain scripts. The publisher moves the code into an inert, readable
+metadata block, uploads the file from the author's own account, and this site turns the block
+back into a running script inside a sandbox. Commons itself never runs the code, and the file
+page says openly that the file carries it.
+
+## Stored format (version 1)
+
+```xml
+<metadata>
+  <isvg:behaviour xmlns:isvg="https://interactive-svg.toolforge.org/ns/1"
+                  version="1" autoplay="tour" sha256="HEX"><![CDATA[ JavaScript ]]></isvg:behaviour>
+</metadata>
+```
+
+- The namespace and local name identify the block. At most one per file; more than one is invalid.
+- `version` must be `1`. `autoplay` is `self` (the code animates by itself, so no demo tour) or
+  `tour` (default).
+- `sha256`: lowercase hex SHA-256 of the UTF-8 code, exactly the element's `textContent`. It
+  detects corruption. It is not a trust signal.
+- The code is always readable plain text. Never base64, compressed or otherwise obscured: Commons
+  reviewers must be able to read it. If Commons refuses a file, report that; do not disguise it.
+- `]]>` in code is split across two CDATA sections. Code is limited to 256 KiB.
+
+## Runtime
+
+The code runs as a classic script in an HTML document with the SVG inline in `<body>`, after the
+SVG is parsed and before `load`. The global `isvg` is defined first:
+
+- `isvg.root`: the `<svg>` element. Use it, not `document.documentElement`.
+- `isvg.reducedMotion`: boolean.
+- `isvg.on(target, type, fn)`: `target` is an element or a CSS selector resolved in `isvg.root`;
+  adds `fn` to every match, with `this` = the element.
+
+The document has a CSP: `default-src 'none'; script-src 'unsafe-inline'; style-src
+'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'`, and
+runs in `<iframe sandbox="allow-scripts">`, never with `allow-same-origin`.
+
+## Trust
+
+`approved.json`: `{"version":1,"files":{"File name without .svg":["sha1 of an approved revision"]}}`.
+Stored code runs automatically only if the SHA-1 of the bytes actually fetched is listed.
+Otherwise the static drawing shows, with a "Run code" button on the detail page (never in the
+gallery). Files without a block behave as before.
+
+## Modules
+
+- `assets/behaviour.js`: `NS`, `VERSION`, `MAX_CODE_BYTES`,
+  `readBehaviour(svgText) -> {code, autoplay, sha256} | null` (throws on an invalid block),
+  `buildDocument(svgText, {fit, demoSource}) -> htmlString`.
+- `assets/encoder.js`: `async encode(svgText) -> {svg, code, changes, warnings, errors}`.
+  `changes`, `warnings`, `errors` are arrays of `{code, message}` in plain English. `svg` is null
+  when `errors` is non-empty.
+- `assets/commons-filter.js`: `checkSvg(svgText) -> [{code, message}]`, a port of MediaWiki's
+  upload checks; empty means no known reason to refuse.
+- `publish.html`, `assets/publish.js`: the author-facing page.
+- `api/`: the PHP 8.2 backend (OAuth 2, stash, publish). Its configuration lives outside the web
+  root.
+
+## Backend API (same origin, JSON)
+
+- `GET api/session.php` -> `{configured, user: string|null, csrf}`.
+- `GET api/login.php` -> redirect to Wikimedia. `GET api/callback.php` -> back to `publish.html`.
+- `POST api/logout.php` (header `X-CSRF`).
+- `POST api/stash.php` (header `X-CSRF`; multipart `file`, `filename`) ->
+  `{ok, stash, warnings: [], error}`. Runs Commons' own checks; publishes nothing.
+- `POST api/publish.php` (header `X-CSRF`; JSON `{stash, filename, description, date, license,
+  categories}`) -> `{ok, page, error}`. Called only on the author's explicit click.
