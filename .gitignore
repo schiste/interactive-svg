@@ -2,3 +2,6 @@
 # built on Toolforge by tools/build_catalog.py
 catalog.json
 details.json
+# secrets and sessions belong outside the checkout; never commit a copy
+publisher-config.json
+publisher-sessions/
