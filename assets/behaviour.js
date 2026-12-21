@@ -3,7 +3,6 @@
 
 import { fitRoot } from './live.js';
 
-export const NS = 'https://interactive-svg.toolforge.org/ns/1';
 export const VERSION = '1';
 export const MAX_CODE_BYTES = 256 * 1024;
 
@@ -17,24 +16,27 @@ const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
   + "img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
 
+const isBlock = (el) => el.namespaceURI === SVG_NS && el.localName === 'metadata' && el.hasAttribute('data-isvg-version');
+
 // Everything about the block that can be checked synchronously: all but the hash.
 function parse(svgText) {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const root = doc.documentElement;
   if (doc.querySelector('parsererror')) throw new Error('the file is not well-formed XML');
   if (root.localName !== 'svg' || root.namespaceURI !== SVG_NS) throw new Error('the file is not an SVG');
-  const blocks = doc.getElementsByTagNameNS(NS, 'behaviour');
+  const blocks = Array.from(doc.getElementsByTagNameNS(SVG_NS, 'metadata')).filter(isBlock);
   if (!blocks.length) return { root, block: null };
   if (blocks.length > 1) throw new Error('the file has more than one behaviour block');
   const el = blocks[0];
-  if (el.getAttribute('version') !== VERSION) throw new Error(`unsupported behaviour version "${el.getAttribute('version') ?? ''}"`);
-  const autoplay = el.getAttribute('autoplay') ?? 'tour';
+  const version = el.getAttribute('data-isvg-version');
+  if (version !== VERSION) throw new Error(`unsupported behaviour version "${version}"`);
+  const autoplay = el.getAttribute('data-isvg-autoplay') ?? 'tour';
   if (autoplay !== 'self' && autoplay !== 'tour') throw new Error(`unknown autoplay value "${autoplay}"`);
   if (el.childElementCount) throw new Error('the behaviour block must contain only text');
   const code = el.textContent;
   if (new TextEncoder().encode(code).length > MAX_CODE_BYTES) throw new Error('the code is larger than 256 KiB');
-  const sha256 = el.getAttribute('sha256') ?? '';
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('the sha256 attribute is missing or malformed');
+  const sha256 = el.getAttribute('data-isvg-sha256') ?? '';
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('the data-isvg-sha256 attribute is missing or malformed');
   return { root, block: { code, autoplay, sha256 } };
 }
 
@@ -100,7 +102,7 @@ function markup(node, inHtml) {
   if (node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE) return escape(node.data);
   if (node.nodeType !== Node.ELEMENT_NODE) return ''; // comments, processing instructions
   const ns = node.namespaceURI;
-  if (ns === NS) return '';
+  if (isBlock(node)) return '';
   const isHtml = ns === HTML_NS;
   const lower = node.localName.toLowerCase();
   if (DROP.has(lower)) return '';
@@ -145,11 +147,14 @@ function runtime() {
     },
   };
   Object.defineProperty(window.isvg, 'bound', { value: bound });
-  // Leaving this document is network access, so links out are inert; #fragments still work.
+  // Leaving this document is network access, so links out are inert. In a srcdoc frame #fragment
+  // links resolve against the page's URL and would leave too, so they are followed by hand.
   addEventListener('click', (e) => {
     const a = e.target.closest?.('a');
     const href = a && (a.getAttribute('href') ?? a.getAttribute('xlink:href'));
-    if (href && !href.trim().startsWith('#')) e.preventDefault();
+    if (!href || e.defaultPrevented) return;
+    e.preventDefault();
+    if (href.trim().startsWith('#')) location.hash = href.trim();
   });
 }
 
@@ -174,13 +179,28 @@ export function buildDocument(svgText, { fit = true, demoSource = '' } = {}) {
 }
 
 // A frame's own CSP cannot stop it from navigating itself (`location = 'https://…?data'`). The
-// page around it can: call this on any page before it frames a built document. It also blocks
+// page around it can: call this on any page before it frames a built document (with `srcdoc`, never
+// a blob: URL, which would carry the page's origin into a new tab). It also blocks
 // other navigations of frames on that page, and cannot be undone until the page reloads.
 export function confineFrames() {
   if (document.querySelector('meta[data-isvg-confine]')) return;
   const meta = document.createElement('meta');
   meta.httpEquiv = 'Content-Security-Policy';
-  meta.content = 'frame-src blob:';
+  meta.content = 'frame-src blob:'; // blob: for ordinary files on the same page; srcdoc needs none
   meta.dataset.isvgConfine = '';
   document.head.append(meta);
+}
+
+// Loads a built document into `frame` once the page has laid the frame out. A srcdoc document can
+// otherwise run its code before it has any layout, and every getBBox() then answers 0.
+export function loadWhenLaidOut(frame, html) {
+  let started = false;
+  // The empty document that comes first is not the drawing: hide its load event from the caller.
+  frame.addEventListener('load', (e) => { if (!started) e.stopImmediatePropagation(); });
+  new ResizeObserver((entries, observer) => {
+    if (!entries[0].contentRect.width) return;
+    observer.disconnect();
+    started = true;
+    frame.srcdoc = html;
+  }).observe(frame);
 }

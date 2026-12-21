@@ -11,7 +11,8 @@
 
 import { demoTour } from './demo.js';
 
-const BEHAVIOUR_NS = 'https://interactive-svg.toolforge.org/ns/1'; // NS in behaviour.js, which loads on demand
+// Every behaviour block has this attribute; behaviour.js, loaded on demand, does the real parsing.
+const BLOCK_HINT = 'data-isvg-version';
 
 const fileCache = new Map();
 
@@ -22,7 +23,7 @@ function fetchFile(url) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const bytes = await r.arrayBuffer();
       const text = new TextDecoder().decode(bytes); // as r.text() does
-      return { text, bytes: text.includes(BEHAVIOUR_NS) ? bytes : null };
+      return { text, bytes: text.includes(BLOCK_HINT) ? bytes : null };
     });
     p.catch(() => fileCache.delete(url));
     fileCache.set(url, p);
@@ -58,7 +59,7 @@ async function isApproved(url, bytes) {
 }
 
 // Returns null when the file has no block after all; otherwise the state for the caller, plus
-// the document to run when its code may run.
+// how to load the running document when its code may run.
 async function readStored(url, { text, bytes }, { fit, demo, runCode }) {
   const behaviour = await import('./behaviour.js');
   try {
@@ -68,14 +69,18 @@ async function readStored(url, { text, bytes }, { fit, demo, runCode }) {
     if (!approved && !runCode) return { state: { approved, running: false, error: null } };
     const html = behaviour.buildDocument(text, { fit, demoSource: demo ? demoSource() : '' });
     behaviour.confineFrames();
-    return { state: { approved, running: true, error: null }, html };
+    return { state: { approved, running: true, error: null }, load: (frame) => behaviour.loadWhenLaidOut(frame, html) };
   } catch (err) {
     return { state: { approved: false, running: false, error: err.message } };
   }
 }
 
+// Drops XML comments, but not text that merely looks like one inside a CDATA section.
+const withoutComments = (text) => text.replace(/<!\[CDATA\[[^]*?\]\]>|<!--[^]*?-->/g, (m) => (m.startsWith('<!--') ? '' : m));
+
 // What makes the file move: used for the badges and the filter.
-export function classify(text) {
+export function classify(source) {
+  const text = withoutComments(source);
   if (/<script[\s>]/i.test(text) || /\son(click|load|mouse\w+|key\w+|pointer\w+)\s*=/i.test(text)) return 'script';
   if (/<(animate|animateTransform|animateMotion|set)[\s>]/i.test(text)) return 'smil';
   if (/:hover|:target|:focus|@keyframes/i.test(text)) return 'css';
@@ -139,23 +144,25 @@ export async function liveFrame(url, { fit = true, demo = true, interactive = tr
     const frame = stillImage(url, { fit, title });
     return { frame, kind: 'script', stored: stored.state, dispose: () => frame.remove() };
   }
-  const blobUrl = URL.createObjectURL(stored
-    ? new Blob([stored.html], { type: 'text/html' })
-    : new Blob([prepare(file.text, { fit, demo })], { type: 'image/svg+xml' }));
+  // Stored code never gets a blob: URL. Such a URL carries this site's origin, so opening the frame
+  // in a new tab would run the code outside the sandbox, next to a signed-in session.
+  // Ordinary files keep blob:, because Chrome refuses data: URLs over 2 MB and loads them slowly.
+  const blobUrl = stored ? null : URL.createObjectURL(new Blob([prepare(file.text, { fit, demo })], { type: 'image/svg+xml' }));
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.title = title;
   frame.className = 'live-frame';
   if (!interactive) frame.tabIndex = -1;
-  frame.src = blobUrl;
+  if (stored) stored.load(frame);
+  else frame.src = blobUrl;
   return {
     frame,
     kind: stored ? 'script' : classify(file.text),
     stored: stored ? stored.state : null,
     dispose() {
       frame.remove();
-      URL.revokeObjectURL(blobUrl);
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
     },
   };
 }

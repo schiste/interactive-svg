@@ -8,18 +8,21 @@ page says openly that the file carries it.
 ## Stored format (version 1)
 
 ```xml
-<metadata>
-  <isvg:behaviour xmlns:isvg="https://interactive-svg.toolforge.org/ns/1"
-                  version="1" autoplay="tour" sha256="HEX"><![CDATA[ JavaScript ]]></isvg:behaviour>
-</metadata>
+<metadata id="isvg-behaviour" data-isvg-version="1" data-isvg-autoplay="tour"
+          data-isvg-sha256="HEX"><![CDATA[
+JavaScript
+]]></metadata>
 ```
 
-- The namespace and local name identify the block. At most one per file; more than one is invalid.
-- `version` must be `1`. `autoplay` is `self` (the code animates by itself, so no demo tour) or
+- An ordinary SVG `metadata` element, last child of the root. MediaWiki accepts only a fixed list
+  of element namespaces, so a custom one is refused (`uploadscriptednamespace`).
+- Find it by `metadata` in the SVG namespace with `data-isvg-version`, never by id: the id is left
+  out when the drawing already uses it. At most one per file; more than one is invalid.
+- `data-isvg-version` must be `1`. `data-isvg-autoplay` is `self` (the code animates by itself, so no demo tour) or
   `tour` (default).
-- `sha256`: lowercase hex SHA-256 of the UTF-8 code, exactly the element's `textContent`. It
-  detects corruption. It is not a trust signal. XML parsing turns CRLF into LF, so hash the code
-  after that change.
+- `data-isvg-sha256`: lowercase hex SHA-256 of the UTF-8 code, exactly the element's `textContent`,
+  newlines included. It detects corruption. It is not a trust signal. XML parsing turns CRLF into
+  LF, so hash the code after that change.
 - The code is always readable plain text. Never base64, compressed or otherwise obscured: Commons
   reviewers must be able to read it. If Commons refuses a file, report that; do not disguise it.
 - `]]>` in code is split across two CDATA sections. Code is limited to 256 KiB.
@@ -36,13 +39,17 @@ SVG is parsed and before `load`. The global `isvg` is defined first:
   `mouseover` handlers added this way.
 
 Scripts, `on*` attributes, `javascript:` links and nested frames outside the block are left out of
-the document. So are comments and `<metadata>`'s block itself. Links out of the drawing do nothing.
+the document. So are comments and the block itself. Links out of the drawing do nothing;
+`#fragment` links work.
 
 The document has a CSP: `default-src 'none'; script-src 'unsafe-inline'; style-src
 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'`, and
 runs in `<iframe sandbox="allow-scripts">`, never with `allow-same-origin`. A document's own CSP
 does not stop it from navigating itself to another site, so the page that frames it must first call
-`confineFrames()`, which gives that page `frame-src blob:`; the frame's `src` must be a blob URL.
+`confineFrames()`, which gives that page `frame-src blob:`. Load the document through `srcdoc`,
+never a blob: URL: that has the site's origin, so opening the frame in a new tab would run the code
+outside the sandbox. `loadWhenLaidOut(frame, html)` does so once the frame has a size, so that the
+code can measure text from its first line. A `srcdoc` frame inherits the page's own CSP, which must allow inline scripts.
 Known gap: no CSP directive stops WebRTC in Chrome. It is removed from the document, but code that
 builds a nested frame can still reach it, which could reveal the reader's IP address.
 
@@ -55,10 +62,11 @@ gallery). Files without a block behave as before.
 
 ## Modules
 
-- `assets/behaviour.js`: `NS`, `VERSION`, `MAX_CODE_BYTES`,
+- `assets/behaviour.js`: `VERSION`, `MAX_CODE_BYTES`,
   `async readBehaviour(svgText) -> {code, autoplay, sha256} | null` (rejects on an invalid block),
   `buildDocument(svgText, {fit, demoSource}) -> htmlString` (synchronous; checks everything but
-  `sha256`, so call `readBehaviour` first; throws without a block), `confineFrames()`.
+  `sha256`, so call `readBehaviour` first; throws without a block), `confineFrames()`,
+  `loadWhenLaidOut(frame, htmlString)`.
 - `assets/encoder.js`: `async encode(svgText) -> {svg, code, changes, warnings, errors}`.
   `changes`, `warnings`, `errors` are arrays of `{code, message}` in plain English. `svg` is null
   when `errors` is non-empty.

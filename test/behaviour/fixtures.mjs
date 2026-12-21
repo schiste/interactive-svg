@@ -1,18 +1,19 @@
 // Drawings with a stored behaviour block, built here so each test states exactly what it changes.
 import { createHash } from 'node:crypto';
 
-const NS = 'https://interactive-svg.toolforge.org/ns/1';
 export const sha = (alg, data) => createHash(alg).update(data).digest('hex');
 
 // XML parsing turns CRLF into LF, so the hash covers the code with LF.
 // Overrides replace attributes of the block; `blocks` repeats it; `body` is the drawing.
-export function stored(code, { version = '1', autoplay, sha256 = sha('sha256', code.replaceAll('\r\n', '\n')), blocks = 1, body, head = '', prolog = '', root = '' } = {}) {
+export function stored(source, { version = '1', autoplay, sha256, blocks = 1, tag = 'metadata id="isvg-behaviour"', body, head = '', prolog = '', root = '' } = {}) {
+  const code = `\n${source}\n`;
+  const hash = sha256 ?? sha('sha256', code.replaceAll('\r\n', '\n'));
   const cdata = `<![CDATA[${code.replaceAll(']]>', ']]]]><![CDATA[>')}]]>`;
-  const block = `<isvg:behaviour xmlns:isvg="${NS}" version="${version}"${autoplay ? ` autoplay="${autoplay}"` : ''} sha256="${sha256}">${cdata}</isvg:behaviour>`;
+  const block = `<${tag} data-isvg-version="${version}"${autoplay ? ` data-isvg-autoplay="${autoplay}"` : ''} data-isvg-sha256="${hash}">${cdata}</${tag.split(' ')[0]}>`;
   return `${prolog}<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="100"${root}>${head}
-<metadata>${block.repeat(blocks)}</metadata>
+<metadata>about</metadata>
 ${body ?? '<rect id="r" width="200" height="100" fill="red"/>'}
-</svg>`;
+${block.repeat(blocks)}</svg>`;
 }
 
 const post = (expr) => `parent.postMessage({ test: ${expr} }, '*');`;
@@ -20,7 +21,7 @@ const post = (expr) => `parent.postMessage({ test: ${expr} }, '*');`;
 // Reports what the code can see and do. BEACON is replaced by the test server's origin.
 const probe = `
 const seen = { root: isvg.root.localName, sameRoot: isvg.root === document.querySelector('svg'), state: document.readyState,
-  strayRect: !!isvg.root.querySelector('#r'), metadata: isvg.root.innerHTML.includes('behaviour'), reduced: typeof isvg.reducedMotion,
+  strayRect: !!isvg.root.querySelector('#r'), metadata: isvg.root.innerHTML.includes('data-isvg-version'), reduced: typeof isvg.reducedMotion,
   loadSeen: false, origin: String(self.origin), csp: document.head.firstElementChild.httpEquiv };
 isvg.on('rect', 'click', function (e) { seen.clickThis = this.id; });
 isvg.on(isvg.root.querySelector('#r'), 'click', () => { seen.clickElement = true; });
@@ -103,19 +104,30 @@ export function fixtures(origin, stunPort) {
     'Navigate': stored(`location.href = '${origin}/beacon/navigate';`),
     'Link': stored("const a = isvg.root.querySelector('a'); a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); setTimeout(() => parent.postMessage({ test: 'still here' }, '*'), 500);",
       { body: `<a href="${origin}/beacon/link"><rect id="r" width="9" height="9"/></a>` }),
+    'Fragment': stored("isvg.root.querySelector('text').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); setTimeout(() => parent.postMessage({ test: [location.href, getComputedStyle(document.getElementById('r')).fill] }, '*'), 500);",
+      { body: '<style>#r:target { fill: rgb(0, 0, 255) }</style><a href="#r"><text>x</text></a><rect id="r" width="9" height="9"/>' }),
+    'References': stored("isvg.root.dataset.ran = '1';", { body: `<defs><linearGradient id="g"><stop stop-color="#00f"/></linearGradient><linearGradient id="g2" xlink:href="#g"/>
+<rect id="sq" width="100" height="100"/><clipPath id="c"><rect x="100" width="50" height="100"/></clipPath></defs>
+<use xlink:href="#sq" fill="url(#g2)"/><rect x="100" width="100" height="100" fill="#0f0" clip-path="url(#c)"/>` }),
+    'Measure': stored(post("[innerWidth > 0, isvg.root.querySelector('text').getComputedTextLength() > 0, isvg.root.querySelector('use').getBBox().width, document.readyState]"),
+      { body: '<rect id="r" width="9" height="9"/><use href="#r"/><text>hello</text>' }),
+    'Same origin': stored(post("[location.href, self.origin]")),
+    'Self navigation': stored(`const doc = '<script>new Image().src="${origin}/beacon/inner"<\\/script>'; location.href = 'data:text/html,' + encodeURIComponent(doc);`),
     'WebRTC': stored(rtc),
     'WebRTC nested': stored(`const f = document.createElement('iframe'); f.srcdoc = ${JSON.stringify(`<script>${rtc}</script>`).replaceAll('</', '<\\/')}; document.body.append(f);`),
+    'Prefixed': stored(ran, { tag: 's:metadata xmlns:s="http://www.w3.org/2000/svg"' }),
     // Refused, whoever approves them.
     'Tampered': stored(ran, { sha256: sha('sha256', `${ran} `) }),
     'Two blocks': stored(ran, { blocks: 2 }),
     'Version 2': stored(ran, { version: '2' }),
     'Bad autoplay': stored(ran, { autoplay: 'always' }),
     'Too big': stored(`${ran}//${'é'.repeat(128 * 1024)}`),
-    'Biggest': stored(`${ran}//`.padEnd(256 * 1024, 'x')),
+    'Biggest': stored(`${ran}//`.padEnd(256 * 1024 - 2, 'x')),
     'Not XML': stored(ran).replace('</svg>', ''),
     // No block.
     'Ordinary script': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect id="r" width="200" height="100" onclick="1"/><script>${ran}</script></svg>`,
-    'Mentions the namespace': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><!-- ${NS} --><script>${ran}</script></svg>`,
+    'Mentions a block': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><!-- <metadata data-isvg-version="1"/> --><g data-isvg-version="1"/><script>${ran}</script></svg>`,
+    'Commented script': '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><!-- <script>x</script> --><style>rect:hover { fill: red }</style><rect width="9" height="9"/></svg>',
     'Spin': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 10"><style>.f .c{visibility:hidden}.f:hover .c{visibility:visible}</style>${
       Array.from({ length: 14 }, (_, i) => `<g class="f"><rect x="${i * 10}" width="10" height="10"/><circle class="c" r="3"/></g>`).join('')}</svg>`,
   };

@@ -8,7 +8,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tools"))
 import build_catalog as bc
 
-BLOCK = f'<svg><metadata><isvg:behaviour xmlns:isvg="{bc.BEHAVIOUR_NS}" version="1">x</isvg:behaviour></metadata></svg>'
+BLOCK = '<svg><metadata id="isvg-behaviour"\n data-isvg-version="1"><![CDATA[\nx\n]]></metadata></svg>'
 PLAIN = "<svg><style>a:hover{}</style></svg>"
 
 
@@ -48,10 +48,16 @@ class Catalog(unittest.TestCase):
             raise OSError("down")
         f, cache = record(), {"sha": "css"}
         self.assertEqual(bc.describe_code(f, "sha", cache, fetch=fail, delay=0), 0)
-        self.assertEqual((f["kind"], f["behaviour"], cache), ("css", 0, {"sha": "css"}))
+        self.assertEqual((f["kind"], f["behaviour"], cache), ("css", 0, {"sha": "css"}))  # and retried next time
 
-    def test_mention_is_not_a_block(self):
-        self.assertFalse(bc.has_behaviour(f"<svg><!-- {bc.BEHAVIOUR_NS} --></svg>"))
+    def test_block_variants(self):
+        self.assertTrue(bc.has_behaviour(BLOCK.replace("metadata", "svg:metadata")))
+        self.assertFalse(bc.has_behaviour(f"<svg><!-- {BLOCK} --><metadata/><g data-isvg-version='1'/></svg>"))
+
+    def test_comments_do_not_count(self):
+        self.assertEqual(bc.classify("<svg><!-- <script>x</script>\n --><set to='1'/></svg>"), "smil")
+        self.assertEqual(bc.classify("<svg><!-- a --><script>x</script><!-- b --></svg>"), "script")
+        self.assertEqual(bc.classify('<svg><style><![CDATA[<!--]]></style><script>x</script><!-- b --></svg>'), "script")
 
 
 unittest.main()

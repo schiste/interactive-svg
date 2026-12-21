@@ -87,19 +87,26 @@ def safe_url(value):
     return urllib.parse.urlunsplit(u) if u.scheme in ("http", "https") and u.netloc else ""
 
 
-BEHAVIOUR_NS = "https://interactive-svg.toolforge.org/ns/1"
+# Part of every cache key. Raise it when the rules below change, so old answers are not reused.
+CLASSIFIER = 2
+
+
+def without_comments(text):
+    """Drops XML comments, but not text that merely looks like one inside a CDATA section."""
+    return re.sub(r"<!\[CDATA\[.*?\]\]>|<!--.*?-->", lambda m: "" if m[0].startswith("<!--") else m[0], text, flags=re.S)
 
 
 def has_behaviour(text):
     """True when the file seems to store its code in a behaviour block (docs/PUBLISHING.md). Only a
     hint for the catalogue: the browser validates the block before running anything."""
-    return BEHAVIOUR_NS in text and re.search(r"<(?:[\w.-]+:)?behaviour[\s>]", text) is not None
+    return re.search(r"<(?:[\w.-]+:)?metadata\s[^>]*?\bdata-isvg-version\s*=", without_comments(text)) is not None
 
 
 # Same rules as classify() in assets/live.js.
 def classify(text):
     if has_behaviour(text):
         return "script"
+    text = without_comments(text)
     if re.search(r"<script[\s>]", text, re.I) or re.search(r"\son(click|load|mouse\w+|key\w+|pointer\w+)\s*=", text, re.I):
         return "script"
     if re.search(r"<(animate|animateTransform|animateMotion|set)[\s>]", text, re.I):
@@ -147,23 +154,22 @@ def files_in(category):
 def describe_code(f, key, cache, fetch=get, delay=POLITE_DELAY_S):
     """Sets f["kind"] and f["behaviour"], from the cache when it can. Returns 1 if it downloaded.
 
-    The cache maps a SHA-1 to its kind and "b:<SHA-1>" to 0 or 1 for the behaviour block. Entries
-    written before blocks existed lack the second key, so those files are downloaded once more;
-    the kind keeps its old shape, which older versions of this script still read."""
+    The cache maps "<CLASSIFIER>:<SHA-1>" to {"k": kind, "b": 0 or 1 for a behaviour block}. The
+    first version mapped the bare SHA-1 to the kind; those answers predate blocks and counted
+    commented-out scripts, so they only stand in while a file cannot be downloaded."""
     done = 0
-    if key not in cache or f"b:{key}" not in cache:
+    entry = cache.get(f"{CLASSIFIER}:{key}")
+    if entry is None:
         try:
             text = fetch(f["url"]).decode("utf-8", "replace")
-            cache[key] = classify(text)
-            cache[f"b:{key}"] = int(has_behaviour(text))
+            entry = cache[f"{CLASSIFIER}:{key}"] = {"k": classify(text), "b": int(has_behaviour(text))}
             done = 1
         except Exception as err:  # one bad file must not sink the catalogue
             print(f"warning: could not classify {f['title']}: {err}", file=sys.stderr)
+            entry = {"k": cache.get(key), "b": 0}
         finally:
             time.sleep(delay)
-    if key in cache:
-        f["kind"] = cache[key]
-    f["behaviour"] = cache.get(f"b:{key}", 0)
+    f["kind"], f["behaviour"] = entry["k"], entry["b"]
     return done
 
 

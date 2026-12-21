@@ -104,7 +104,9 @@ try {
     await open('/harness');
     log.length = 0;
     return evaluate(`(async () => {
-      const got = { messages: [] };
+      const got = { messages: [], blobs: 0 };
+      const create = URL.createObjectURL;
+      URL.createObjectURL = (b) => { got.blobs++; return create.call(URL, b); };
       addEventListener('message', (e) => got.messages.push(e.data));
       const { liveFrame } = await import('/assets/live.js');
       const h = await liveFrame(${JSON.stringify(path)}, ${JSON.stringify(options)});
@@ -112,6 +114,7 @@ try {
       const loaded = new Promise((r) => { h.frame.onload = () => r('loaded'); h.frame.onerror = () => r('error'); });
       document.getElementById('box').append(h.frame);
       got.load = await loaded;
+      Object.assign(got, { src: h.frame.getAttribute('src'), srcdoc: h.frame.hasAttribute('srcdoc') });
       await new Promise((r) => setTimeout(r, ${wait}));
       got.tests = got.messages.filter((m) => 'test' in m).map((m) => m.test);
       got.strays = got.messages.filter((m) => m.stray).map((m) => m.stray);
@@ -146,6 +149,17 @@ try {
 
   r = await live('Navigate', { demo: false }, { wait: 1000 });
   check('code cannot leave by navigating its own frame', r.stored.running && beacons().length === 0, { r, b: beacons() });
+  r = await live('Self navigation', { demo: false }, { wait: 1000 });
+  check('nor by navigating to a data: document of its own', r.stored.running && beacons().length === 0, { r, b: beacons() });
+  for (const [name, options] of [['Same origin', {}], ['Unapproved', { runCode: true }], ['Unapproved', {}], ['Tampered', { runCode: true }]]) {
+    r = await live(name, options);
+    check(`no same-origin URL holds stored code: ${name}${options.runCode ? ', runCode' : ''}`, r.blobs === 0
+      && (r.tag === 'img' || (r.src === null && r.srcdoc)) && (name !== 'Same origin' || r.tests[0]?.join() === 'about:srcdoc,null'), r);
+  }
+  r = await live('Ordinary script');
+  check('control: the blob counter sees the blob of an ordinary file', r.blobs === 1, r);
+  r = await live('Fragment', { demo: false }, { wait: 1000 });
+  check('a #fragment link works', r.tests[0]?.join() === 'about:srcdoc#r,rgb(0, 0, 255)', r);
   r = await live('Link', { demo: false }, { wait: 1000 });
   check('a link out is inert and the drawing survives', r.tests[0] === 'still here' && beacons().length === 0, { r, b: beacons() });
   stunHits = 0;
@@ -185,8 +199,10 @@ try {
   }
 
   // Meaning of code and drawing.
+  r = await live('Prefixed');
+  check('a block written as svg:metadata without an id runs', r.stored?.running && r.tests[0] === 'ran', r);
   r = await live('Breaker', { demo: false });
-  const code = drawings.get('Breaker').match(/<!\[CDATA\[([^]*)\]\]><\/isvg/)[1].replaceAll(']]]]><![CDATA[>', ']]>');
+  const code = drawings.get('Breaker').match(/<!\[CDATA\[([^]*)\]\]><\/metadata/)[1].replaceAll(']]]]><![CDATA[>', ']]>');
   check('</script>, <!-- and ]]> in code survive', JSON.stringify(r.tests[0]?.slice(0, 2)) === JSON.stringify(['</script><!--', '</script ]]> <!-- <script>']), r);
   check('the code runs unchanged but for XML newline rules', r.tests[0]?.[3] === code.replaceAll('\r\n', '\n').length, r);
   r = await live('Stray', { demo: false }, { wait: 1500 });
@@ -197,6 +213,21 @@ try {
   check('XML survives as HTML: CDATA style, prefixes, entities, self-closing tags, attribute case', x.fill === 'rgb(1, 2, 3)' && x.preNs?.endsWith('/svg')
     && x.text === 'Ada & <b>' && x.gradient === 'userSpaceOnUse' && x.emptyKids === 0 && x.camel === 'Kept' && x.nsAttr === 'L' && x.use === 9
     && x.html && x.after === 'after' && x.last && x.viewBox === '0 0 200 100' && !x.marker, x);
+
+  r = await live('References', { demo: false });
+  const shot = (await send('Page.captureScreenshot', { format: 'png' })).result.data;
+  // The drawing fills the default 300 x 150 iframe, scaled by 1.5.
+  const pixels = await evaluate(`(async () => {
+    const img = new Image(); img.src = 'data:image/png;base64,${shot}'; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const box = document.getElementById('box').getBoundingClientRect(), scale = img.width / innerWidth;
+    return [[75, 75], [190, 75], [260, 75]].map(([x, y]) => [...g.getImageData((box.x + x) * scale, (box.y + y) * scale, 1, 1).data].slice(0, 3).join());
+  })()`);
+  check('<use>, url(#gradient), gradient href and clip-path draw as in the SVG', pixels.join(' ') === '0,0,255 0,255,0 255,255,255', pixels);
+
+  const measured = [];
+  for (let i = 0; i < 12; i++) measured.push((await live('Measure', { demo: false }, { wait: 100 })).tests[0]?.join());
+  check('code can measure the drawing from its first line, 12 times out of 12', measured.every((m) => m === 'true,true,9,loading'), measured);
 
   // The demo tour.
   r = await live('Tour', {}, { wait: 1200 });
@@ -210,8 +241,10 @@ try {
   check('ordinary file: runs as before, tour included, and loads nothing extra', r.stored === null && r.tests[0] === 'ran' && r.demo[0]?.isvgDemo === 'playing' && !extra().length, { r, x: extra() });
   r = await live('Spin', {}, { wait: 1200 });
   check('ordinary flipbook still spins', r.stored === null && r.kind === 'css' && r.demo[0]?.spin && r.demo[0].targets === 14 && !extra().length, r);
-  r = await live('Mentions the namespace');
-  check('a mention of the namespace is not a block', r.stored === null && r.tests[0] === 'ran' && !log.includes('/approved.json'), r);
+  r = await live('Commented script');
+  check('a commented-out script does not make a file scripted', r.kind === 'css', r);
+  r = await live('Mentions a block');
+  check('a commented-out block, or its attribute elsewhere, is not a block', r.stored === null && r.tests[0] === 'ran' && !log.includes('/approved.json'), r);
 
   // Pages.
   const view = `(() => { const b = document.getElementById('run'); return { button: getComputedStyle(b).display !== 'none', text: document.getElementById('kind').textContent,
