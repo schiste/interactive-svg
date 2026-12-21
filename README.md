@@ -40,10 +40,18 @@ shading and textures.
 
 ## Pages
 
-- `index.html`: the gallery. Cards on screen go live (at most 8 at once, files over 600 KB only on
-  hover). The "Live previews" toggle defaults to off for visitors who ask for reduced motion.
-- `view.html?file=<name>`: one page per file, with the drawing fully interactive, restart, fit or
-  actual size, full screen, credits and licence from Commons, and previous/next (arrow keys).
+- `index.html`: the gallery. It opens on one featured drawing the visitor can handle, a different
+  one each visit, from the `FEATURED` list in `assets/gallery.js`. Cards on screen go live (at most
+  8 at once, files over 600 KB only on hover), and each says whether it is live. The "Live previews"
+  toggle defaults to off for visitors who ask for reduced motion. The search, collection, kind and
+  sort live in the URL (`?q=&collection=&kind=&sort=`), so a view can be shared and Back works.
+- `view.html?file=<name>`: one page per file, with the drawing fully interactive and as large as the
+  window allows, the demo's status, restart, fit or actual size, full screen, copy link, credits and
+  licence from Commons, previous/next (arrow keys) and related drawings. Under reduced motion the
+  demo tour does not start.
+
+`assets/card.js` holds the card markup both pages use. `assets/app.css` defines the colours once per
+theme as custom properties; drawings always sit on white, as on Commons.
 
 The catalogue is cached in `localStorage` for an hour.
 
