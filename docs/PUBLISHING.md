@@ -68,6 +68,8 @@ gallery). Files without a block behave as before.
 - `GET api/login.php` -> redirect to Wikimedia. `GET api/callback.php` -> back to `publish.html`.
 - `POST api/logout.php` (header `X-CSRF`).
 - `POST api/stash.php` (header `X-CSRF`; multipart `file`, `filename`) ->
-  `{ok, stash, warnings: [], error}`. Runs Commons' own checks; publishes nothing.
+  `{ok, stash, filename, warnings: [{code, message}], error}`. Runs Commons' own checks; publishes
+  nothing. `filename` is the name as cleaned by the server. Any warning means `ok: false` and
+  `stash: null`: warnings are never overridden, so publishing would fail.
 - `POST api/publish.php` (header `X-CSRF`; JSON `{stash, filename, description, date, license,
-  categories}`) -> `{ok, page, error}`. Called only on the author's explicit click.
+  categories, ownWork: true}`) -> `{ok, page, error}`. Called only on the author's explicit click.

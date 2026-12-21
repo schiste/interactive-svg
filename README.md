@@ -38,10 +38,24 @@ siblings reveal a part of themselves on hover, the tour plays every frame in ord
 turn every four seconds, instead of sampling 12 of them, so the model turns with its rendered
 shading and textures.
 
+## Publishing
+
+`publish.html` lets an author prepare a scripted SVG for Commons, compare it with the original,
+download it, and publish it from their own account through `api/` (PHP, no dependencies).
+`docs/PUBLISHING.md` is the contract between the parts; `docs/OAUTH-SETUP.md` says how to turn
+signing in on. Without that setup, preparing and downloading still work.
+
+```sh
+node test/publish/run.mjs [folder for screenshots]   # the page, headless Chrome, fake api/
+php test/api/run.php                                 # the backend logic, fake network
+```
+
 ## Pages
 
 - `index.html`: the gallery. Cards on screen go live (at most 8 at once, files over 600 KB only on
   hover). The "Live previews" toggle defaults to off for visitors who ask for reduced motion.
+- `publish.html`: see "Publishing". It loads everything from its own origin, not from
+  tools-static, because it acts on the author's account.
 - `view.html?file=<name>`: one page per file, with the drawing fully interactive, restart, fit or
   actual size, full screen, credits and licence from Commons, and previous/next (arrow keys).
 
