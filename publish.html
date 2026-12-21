@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Publish an interactive SVG · Interactive SVG</title>
   <meta name="description" content="Prepare a scripted SVG for Wikimedia Commons, check it, and publish it from your own account.">
-  <!-- "frame-src blob:" also stops code in a preview from navigating its frame elsewhere. -->
-  <meta http-equiv="Content-Security-Policy" content="frame-src blob:; object-src 'none'; base-uri 'none'">
+  <!-- "frame-src data:" also stops code in a preview from navigating its frame elsewhere. No
+       script-src: the previews inherit this policy and need inline scripts. -->
+  <meta http-equiv="Content-Security-Policy" content="frame-src data:; object-src 'none'; base-uri 'none'">
   <!-- Unlike the gallery, this page acts on the author's account, so everything it runs comes
        from its own origin, never from tools-static. -->
   <link rel="stylesheet" href="assets/app.css">
   <link rel="stylesheet" href="assets/publish.css">
   <script type="module" src="assets/publish.js"></script>
 </head>
-<body class="publish">
-  <nav class="crumbs"><a href="./">← All interactive SVGs</a></nav>
+<body>
+  <header class="site"><a class="brand" href="./">← Interactive SVG</a></header>
 
   <main class="publisher">
     <h1>Publish an interactive SVG</h1>
@@ -38,7 +39,7 @@
 
     <section id="review" aria-labelledby="review-title" hidden>
       <h2 id="review-title">2. Compare and download</h2>
-      <div class="previews">
+      <div id="previews" class="previews">
         <figure><div id="original" class="stage"></div>
           <figcaption><strong>Original</strong> <span>Your file, running as it is.</span></figcaption></figure>
         <figure><div id="rebuilt" class="stage"></div>

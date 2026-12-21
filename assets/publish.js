@@ -2,10 +2,9 @@
 // to Commons from the author's account. The contract is docs/PUBLISHING.md. Everything up to
 // the download happens in the browser; only "Check with Commons" sends the file anywhere.
 
-import { buildDocument } from './behaviour.js';
+import { buildDocument, readBehaviour } from './behaviour.js';
 import { checkSvg } from './commons-filter.js';
 import { encode } from './encoder.js';
-import { liveFrame } from './live.js';
 
 const MAX_BYTES = 10 * 1024 * 1024; // as SvgCheck::MAX_BYTES in api/lib/svgcheck.php
 const DRAFT_KEY = 'isvg-publish-draft';
@@ -15,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 let session = { configured: false, user: null, csrf: null };
 let file = null; // { name, text, svg }: svg is the cleaned file, or null if it cannot be made
 let stash = null; // { id, filename }: what Commons has checked
-let cleanups = [];
+let downloadUrl = null;
 
 function el(tag, text, className = '') {
   const node = document.createElement(tag);
@@ -77,28 +76,58 @@ async function load(name, text) {
   await showReview(mine, result, refusals);
   if (file !== mine) return;
   say('file-status', result.svg === null
-    ? `${name} cannot be published yet. The reasons are below.`
+    ? `${name} was not converted. The reason is below.`
     : `${name} is ready.`, result.svg === null);
   updateForm();
 }
 
 // ---- 2. Comparison, report, download ---------------------------------------------------------
 
-function blobUrl(content, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  cleanups.push(() => URL.revokeObjectURL(url));
-  return url;
+// Anything here may still hold a script, and a document opened in its own tab leaves its sandbox.
+// So nothing gets a blob: URL of a document type, because that document would have this site's
+// origin and could use the author's session. data: and srcdoc documents never have it.
+function dataUrl(svg) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+  });
 }
 
-// The same isolation as live.js: scripts run, but with an opaque origin.
-function sandbox(content, type, title) {
+// The sandbox of live.js: scripts run, but with an opaque origin.
+function sandbox(title, source) {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.className = 'live-frame';
   frame.title = title;
-  frame.src = blobUrl(content, type);
+  Object.assign(frame, source);
   return frame;
+}
+
+// As in live.js: a drawing with a fixed size scales to its frame.
+function fitted(svgText) {
+  const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (doc.querySelector('parsererror') || root.localName !== 'svg') return svgText;
+  const [w, h] = ['width', 'height'].map((side) => parseFloat(root.getAttribute(side)));
+  if (!root.hasAttribute('viewBox') && w > 0 && h > 0) root.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  if (!root.hasAttribute('viewBox')) return svgText;
+  root.setAttribute('width', '100%');
+  root.setAttribute('height', '100%');
+  return new XMLSerializer().serializeToString(doc);
+}
+
+async function rebuilt(svg, title) {
+  if (!await readBehaviour(svg)) throw new Error('the stored code could not be read back.');
+  return sandbox(title, { srcdoc: buildDocument(svg, { fit: true }) });
+}
+
+// A file that already has a behaviour block runs from it; any other runs as the document it is.
+async function original(text, title) {
+  const stored = await readBehaviour(text).catch(() => null);
+  return stored ? rebuilt(text, title) : sandbox(title, { src: await dataUrl(fitted(text)) });
 }
 
 async function fill(id, make) {
@@ -113,33 +142,21 @@ async function fill(id, make) {
   }
 }
 
-async function showReview(mine, { svg, code, changes, warnings, errors }, refusals) {
-  cleanups.forEach((f) => f());
-  cleanups = [];
-  const original = async () => {
-    // The author chose this file, so a behaviour block it already has may run.
-    const live = await liveFrame(blobUrl(mine.text, 'image/svg+xml'), { demo: false, runCode: true, title: 'Original drawing' });
-    cleanups.push(live.dispose);
-    return live.frame;
-  };
-  const cleaned = (make) => () => {
-    if (svg === null) throw new Error('the file could not be cleaned.');
-    return make();
-  };
-  const placed = await Promise.all([
-    fill('original', original),
-    fill('rebuilt', cleaned(() => (code
-      ? sandbox(buildDocument(svg, { fit: true }), 'text/html', 'Drawing rebuilt from the cleaned file')
-      : sandbox(svg, 'image/svg+xml', 'Cleaned drawing')))),
-    fill('still', cleaned(() => {
+async function showReview(mine, { svg, changes, warnings, errors }, refusals) {
+  // Without a cleaned file there is nothing to compare; the report says why.
+  const placed = svg === null ? [] : await Promise.all([
+    fill('original', () => original(mine.text, 'Original drawing')),
+    fill('rebuilt', () => rebuilt(svg, 'Drawing rebuilt from the cleaned file')),
+    fill('still', async () => {
       const img = document.createElement('img');
       img.alt = 'The cleaned drawing without its code';
-      img.src = blobUrl(svg, 'image/svg+xml');
+      img.src = await dataUrl(svg);
       return img;
-    })),
+    }),
   ]);
   if (file !== mine) return;
   placed.forEach((place) => place());
+  $('previews').hidden = svg === null;
 
   const list = (title, items, className) => {
     if (!items.length) return null;
@@ -150,7 +167,7 @@ async function showReview(mine, { svg, code, changes, warnings, errors }, refusa
     return box;
   };
   $('report').replaceChildren(...[
-    list('Problems to fix', errors, 'errors'),
+    list('Why the file was not converted', errors, 'errors'),
     list('Commons would probably refuse this file', refusals, 'refusals'),
     list('Please check', warnings, 'warnings'),
     list('What changed', changes, 'changes'),
@@ -159,8 +176,13 @@ async function showReview(mine, { svg, code, changes, warnings, errors }, refusa
   ].filter(Boolean));
 
   $('download-box').hidden = svg === null;
+  URL.revokeObjectURL(downloadUrl);
+  downloadUrl = null;
+  $('download').removeAttribute('href');
   if (svg !== null) {
-    $('download').href = blobUrl(svg, 'image/svg+xml');
+    // Not an SVG type: opened in a tab instead of saved, it must not become a document either.
+    downloadUrl = URL.createObjectURL(new Blob([svg], { type: 'application/octet-stream' }));
+    $('download').href = downloadUrl;
     $('download').download = mine.name;
   }
   $('review').hidden = false;

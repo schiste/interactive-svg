@@ -5,7 +5,7 @@
 // Uses ports 8821 (site) and 8822 (Chrome), and a fresh temporary profile.
 
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,8 +21,27 @@ const tmp = mkdtempSync(join(tmpdir(), 'isvg-publish-'));
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const BROKEN = join(tmp, 'broken.svg');
 writeFileSync(BROKEN, '<svg xmlns="http://www.w3.org/2000/svg"><rect></svg>');
-const STATIC = join(tmp, 'plain.svg');
-writeFileSync(STATIC, Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><title>\xe9t\xe9</title><rect width="9" height="9"/></svg>', 'latin1'));
+const LATIN1 = join(tmp, 'plain.svg');
+writeFileSync(LATIN1, Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><title>\xe9t\xe9</title><rect width="9" height="9"/><script>var a = 1;</script></svg>', 'latin1'));
+
+// Tries everything a script could do with the author's session, then reports.
+const HOSTILE = join(tmp, 'hostile.svg');
+writeFileSync(HOSTILE, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/><script><![CDATA[
+  (async function () {
+    var site = 'http://127.0.0.1:8821/api/', out = { hostile: true, origin: String(self.origin), leaks: [] };
+    function attempt(name, f) { try { if (f()) out.leaks.push(name); } catch (e) {} }
+    attempt('cookie', function () { return document.cookie !== undefined; });
+    attempt('storage', function () { return sessionStorage; });
+    attempt('page', function () { return parent.document; });
+    async function call(name, path, options) {
+      try { var r = await fetch(site + path, Object.assign({ credentials: 'include' }, options)); if (r.type !== 'opaque') out.leaks.push(name); } catch (e) {}
+    }
+    await call('session', 'session.php');
+    await call('logout with header', 'logout.php', { method: 'POST', headers: { 'X-CSRF': 'csrf-1' } });
+    await call('blind logout', 'logout.php', { method: 'POST', mode: 'no-cors' });
+    parent.postMessage(out, '*');
+  })();
+]]></script></svg>`);
 
 await new Promise((r) => { server.listen(8821, '127.0.0.1', r); });
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=8822', `--user-data-dir=${join(tmp, 'profile')}`,
@@ -99,7 +118,7 @@ function has(haystack, needle) {
 
 let failed = 0;
 async function test(name, body) {
-  Object.assign(state, { mode: 'ready', user: null, calls: [], stashAnswer: null, publishAnswer: null });
+  Object.assign(state, { mode: 'ready', user: null, calls: [], requests: [], stashAnswer: null, publishAnswer: null });
   problems.length = 0;
   try {
     await body();
@@ -130,7 +149,7 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('DOM.enable');
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: "if (top === self) { window.__ran = []; addEventListener('message', (e) => __ran.push(e.data)); }" });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: "if (top === self) { window.__ran = []; window.__blobs = []; const make = URL.createObjectURL; URL.createObjectURL = (b) => { __blobs.push(b.type); return make.call(URL, b); }; addEventListener('message', (e) => __ran.push(e.data)); }" });
 
   await test('without a backend, a file can still be cleaned and downloaded', async () => {
     state.mode = 'static';
@@ -144,7 +163,7 @@ try {
     await until("document.querySelector('#still img').naturalWidth > 0", 'the image');
     equal(await js("document.getElementById('download').download"), 'fixture.svg', 'download name');
     const cleaned = await js("fetch(document.getElementById('download').href).then((r) => r.text())");
-    has(cleaned, 'https://interactive-svg.toolforge.org/ns/1');
+    has(cleaned, 'data-isvg-version="1"');
     equal(/<script/.test(cleaned), false, 'script left in the cleaned file');
     if (SHOTS) {
       await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 700, deviceScaleFactor: 1, mobile: false });
@@ -153,6 +172,48 @@ try {
       writeFileSync(join(SHOTS, '1-scrolled-390.png'), Buffer.from((await send('Page.captureScreenshot')).data, 'base64'));
     }
     await shot('1-no-backend');
+  });
+
+  await test('no address of a document with this origin is exposed', async () => {
+    for (const path of [FIXTURE, HOSTILE]) {
+      await open();
+      await choose(path);
+      await until("!document.getElementById('review').hidden");
+      equal(await js('__blobs'), ['application/octet-stream'], 'types behind blob URLs');
+      equal(await js("[...document.querySelectorAll('*')].flatMap((e) => [...e.attributes]).filter((a) => /^\\s*blob:/i.test(a.value)).map((a) => a.ownerElement.id + ' ' + a.name)"),
+        ['download href'], 'blob URLs in the page');
+      equal(await js("['original', 'rebuilt'].map((i) => { const f = document.querySelector(`#${i} iframe`); return [f.getAttribute('sandbox'), f.hasAttribute('srcdoc') ? 'srcdoc' : f.src.slice(0, 19)]; })"),
+        [['allow-scripts', 'data:image/svg+xml;'], ['allow-scripts', 'srcdoc']], 'previews');
+      equal(await js("document.querySelector('#still img').src.slice(0, 19)"), 'data:image/svg+xml;', 'image');
+    }
+  });
+
+  await test('scripts in the previews run but cannot use the session', async () => {
+    state.user = 'Ada Example';
+    await open();
+    await js("fetch('api/session.php')"); // the control: the page itself does send the cookie
+    has(state.requests.at(-1).cookie ?? '', 'session=1');
+    state.requests.length = 0;
+    await choose(HOSTILE);
+    await until('__ran.filter((r) => r.hostile).length === 2', 'both previews to report');
+    equal(await js('__ran.map((r) => [r.origin, r.leaks])'), [['null', []], ['null', []]], 'origin and leaks');
+    equal(state.requests.length > 0, true, 'attempts reached the server');
+    equal(state.requests.filter((r) => r.cookie), [], 'requests with the cookie');
+    equal(state.user, 'Ada Example', 'still signed in');
+  });
+
+  await test('api/ sends no CORS headers and every POST checks X-CSRF', async () => {
+    const api = fileURLToPath(new URL('../../api/', import.meta.url));
+    const files = readdirSync(api, { recursive: true }).filter((f) => f.endsWith('.php'));
+    const source = Object.fromEntries(files.map((f) => [f, readFileSync(join(api, f), 'utf8')]));
+    equal(files.filter((f) => /Access-Control/i.test(source[f])), [], 'CORS headers');
+    const posts = files.filter((f) => source[f].includes("Web::start('POST')"));
+    equal(posts.sort(), ['logout.php', 'publish.php', 'stash.php'], 'POST endpoints');
+    for (const f of posts) {
+      if (!/Web::start\('POST'\);\n(\$config = )?Web::signedIn\(\);/.test(source[f])) throw new Error(`${f} acts before the check`);
+    }
+    equal(files.filter((f) => !f.startsWith('lib/') && !/^Web::start\('(GET|POST)'\);/m.test(source[f])), [], 'endpoints without a fixed method');
+    has(source['lib/web.php'], "Publisher::checkCsrf($_SESSION, $_SERVER['HTTP_X_CSRF'] ?? null);");
   });
 
   await test('not configured is explained', async () => {
@@ -169,17 +230,18 @@ try {
     await shot('2-broken');
   });
 
-  await test('a Latin-1 file without scripts is read correctly', async () => {
+  await test('a Latin-1 file is read correctly', async () => {
     await open();
-    await choose(STATIC);
+    await choose(LATIN1);
     await until("!document.getElementById('review').hidden");
+    equal(await visible('download'), true, 'download');
     has(await js("fetch(document.getElementById('download').href).then((r) => r.text())"), 'été');
   });
 
   await test('pasted source works', async () => {
     await open();
     await js("document.getElementById('paste').open = true");
-    await set('source', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/></svg>');
+    await set('source', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/><script>var a = 1;</script></svg>');
     await click('use-source');
     await until("!document.getElementById('review').hidden");
     has(await text('file-status'), 'is ready');
@@ -226,7 +288,7 @@ try {
     equal(await visible('confirm'), false, 'after a new name');
     await click('check');
     await until("!document.getElementById('confirm').hidden");
-    await choose(STATIC);
+    await choose(LATIN1);
     await until("document.getElementById('file-status').innerText.includes('plain.svg is ready')");
     equal(await visible('confirm'), false, 'after a new file');
   });

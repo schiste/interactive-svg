@@ -5,18 +5,17 @@ export async function encode(svgText) {
     return { svg: null, code: null, changes: [], warnings: [], errors: [{ code: 'xml', message: 'The file is not well-formed XML.' }] };
   }
   const scripts = [...doc.querySelectorAll('script')];
-  if (!scripts.length) return { svg: svgText, code: null, changes: [], warnings: [], errors: [] };
-  const code = scripts.map((s) => s.textContent).join('\n');
+  if (!scripts.length) return { svg: null, code: null, changes: [], warnings: [], errors: [{ code: 'no-code', message: 'This file has no script to convert.' }] };
+  const code = `\n${scripts.map((s) => s.textContent).join('\n')}\n`;
   scripts.forEach((s) => s.remove());
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
-  const block = doc.createElementNS('https://interactive-svg.toolforge.org/ns/1', 'isvg:behaviour');
-  block.setAttribute('version', '1');
-  block.setAttribute('autoplay', 'tour');
-  block.setAttribute('sha256', [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join(''));
+  const block = doc.createElementNS('http://www.w3.org/2000/svg', 'metadata');
+  block.id = 'isvg-behaviour';
+  block.setAttribute('data-isvg-version', '1');
+  block.setAttribute('data-isvg-autoplay', 'tour');
+  block.setAttribute('data-isvg-sha256', [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join(''));
   block.append(doc.createCDATASection(code));
-  const metadata = doc.createElementNS('http://www.w3.org/2000/svg', 'metadata');
-  metadata.append(block);
-  doc.documentElement.prepend(metadata);
+  doc.documentElement.append(block);
   return {
     svg: new XMLSerializer().serializeToString(doc),
     code,

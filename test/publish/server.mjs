@@ -14,10 +14,13 @@ const EXTRA = (process.env.ASSETS_FROM || '').split(':').filter(Boolean);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 // mode: 'ready' | 'unconfigured' | 'static' (api/ files served as text, as on a static server)
-export const state = { mode: 'ready', user: null, calls: [], stashAnswer: null, publishAnswer: null };
+export const state = { mode: 'ready', user: null, calls: [], requests: [], stashAnswer: null, publishAnswer: null };
 
 function api(name, req, body) {
-  const json = (data, status = 200) => ({ status, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  state.requests.push({ name, method: req.method, origin: req.headers.origin, cookie: req.headers.cookie });
+  // The attributes of the real cookie, but Secure, which needs https.
+  const cookie = state.user ? { 'Set-Cookie': 'session=1; Path=/; HttpOnly; SameSite=Lax' } : {};
+  const json = (data, status = 200) => ({ status, headers: { 'Content-Type': 'application/json', ...cookie }, body: JSON.stringify(data) });
   if (state.mode === 'static') return { status: 200, headers: {}, body: '<?php ...' };
   const configured = state.mode === 'ready';
   if (name === 'session') return json({ configured, user: state.user, csrf: state.user ? 'csrf-1' : null });
