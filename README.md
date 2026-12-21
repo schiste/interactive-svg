@@ -38,6 +38,19 @@ siblings reveal a part of themselves on hover, the tour plays every frame in ord
 turn every four seconds, instead of sampling 12 of them, so the model turns with its rendered
 shading and textures.
 
+## Stored code
+
+Commons refuses SVGs with scripts, so a file may carry its code in an inert block instead
+(`docs/PUBLISHING.md`). `assets/live.js` runs it only if `approved.json` lists the SHA-1 of the
+fetched bytes, or the reader presses "Run code"; otherwise the drawing shows as a still image.
+`assets/behaviour.js` and `approved.json` are fetched only when a file has a block. Tests, in a
+fresh headless Chrome (needs Node 22 or later) and in Python:
+
+```sh
+node test/behaviour/run.mjs 8801
+python3 test/behaviour/test_catalog.py
+```
+
 ## Pages
 
 - `index.html`: the gallery. Cards on screen go live (at most 8 at once, files over 600 KB only on

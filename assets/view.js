@@ -21,17 +21,22 @@ function tourState(kind, { isvgDemo, targets, spin }) {
 const name = new URLSearchParams(location.search).get('file') || '';
 let handle = null;
 let fit = true;
+let runCode = false; // set only by the reader's click on "Run code"
 
 async function mount(file) {
   handle?.dispose();
   $('stage').classList.remove('is-live');
-  handle = await liveFrame(file.url, { fit, title: file.name });
+  handle = await liveFrame(file.url, { fit, title: file.name, runCode });
   $('stage').append(handle.frame);
   handle.frame.addEventListener('load', () => {
     $('stage').classList.add('is-live');
     performance.mark('isvg:live');
   }, { once: true });
   $('kind').textContent = KIND_TEXT[handle.kind];
+  const stored = handle.stored;
+  $('run').hidden = !stored || stored.running || Boolean(stored.error);
+  if (!$('run').hidden) $('kind').textContent = 'The code in this drawing has not been reviewed; if you run it, it stays isolated from this page and has no network access.';
+  if (stored?.error) $('kind').textContent = `The code in this drawing cannot run: ${stored.error}.`;
   const kind = handle.kind;
   const frame = handle.frame;
   onmessage = (e) => {
@@ -69,6 +74,7 @@ function describe(file, files) {
 
 function controls(file) {
   $('restart').addEventListener('click', () => mount(file));
+  $('run').addEventListener('click', () => { runCode = true; mount(file); });
   $('fit').addEventListener('click', (e) => {
     fit = !fit;
     e.currentTarget.textContent = fit ? 'Actual size' : 'Fit to stage';

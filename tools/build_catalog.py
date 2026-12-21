@@ -8,7 +8,7 @@ which the browser could otherwise only learn by downloading the SVG.
 
     python3 tools/build_catalog.py --out catalog.json --cache ~/catalog-cache.json
 
-Kinds are cached by file SHA-1, so an hourly run only downloads files that changed.
+Results are cached by file SHA-1, so an hourly run only downloads files that changed.
 Standard library only, so it runs on Toolforge's python image as is.
 """
 
@@ -87,8 +87,26 @@ def safe_url(value):
     return urllib.parse.urlunsplit(u) if u.scheme in ("http", "https") and u.netloc else ""
 
 
+# Part of every cache key. Raise it when the rules below change, so old answers are not reused.
+CLASSIFIER = 2
+
+
+def without_comments(text):
+    """Drops XML comments, but not text that merely looks like one inside a CDATA section."""
+    return re.sub(r"<!\[CDATA\[.*?\]\]>|<!--.*?-->", lambda m: "" if m[0].startswith("<!--") else m[0], text, flags=re.S)
+
+
+def has_behaviour(text):
+    """True when the file seems to store its code in a behaviour block (docs/PUBLISHING.md). Only a
+    hint for the catalogue: the browser validates the block before running anything."""
+    return re.search(r"<(?:[\w.-]+:)?metadata\s[^>]*?\bdata-isvg-version\s*=", without_comments(text)) is not None
+
+
 # Same rules as classify() in assets/live.js.
 def classify(text):
+    if has_behaviour(text):
+        return "script"
+    text = without_comments(text)
     if re.search(r"<script[\s>]", text, re.I) or re.search(r"\son(click|load|mouse\w+|key\w+|pointer\w+)\s*=", text, re.I):
         return "script"
     if re.search(r"<(animate|animateTransform|animateMotion|set)[\s>]", text, re.I):
@@ -133,6 +151,28 @@ def files_in(category):
     return out
 
 
+def describe_code(f, key, cache, fetch=get, delay=POLITE_DELAY_S):
+    """Sets f["kind"] and f["behaviour"], from the cache when it can. Returns 1 if it downloaded.
+
+    The cache maps "<CLASSIFIER>:<SHA-1>" to {"k": kind, "b": 0 or 1 for a behaviour block}. The
+    first version mapped the bare SHA-1 to the kind; those answers predate blocks and counted
+    commented-out scripts, so they only stand in while a file cannot be downloaded."""
+    done = 0
+    entry = cache.get(f"{CLASSIFIER}:{key}")
+    if entry is None:
+        try:
+            text = fetch(f["url"]).decode("utf-8", "replace")
+            entry = cache[f"{CLASSIFIER}:{key}"] = {"k": classify(text), "b": int(has_behaviour(text))}
+            done = 1
+        except Exception as err:  # one bad file must not sink the catalogue
+            print(f"warning: could not classify {f['title']}: {err}", file=sys.stderr)
+            entry = {"k": cache.get(key), "b": 0}
+        finally:
+            time.sleep(delay)
+    f["kind"], f["behaviour"] = entry["k"], entry["b"]
+    return done
+
+
 def compact(f, categories):
     """The gallery's critical-path record. URLs are rebuilt in the browser from the hash
     directory and encoded file name (see expand() in assets/commons.js); a URL that would not
@@ -150,6 +190,8 @@ def compact(f, categories):
         rec["t"] = f["thumb"]
     if f"{PAGE}{enc}" != f["page"]:
         rec["p"] = f["page"]
+    if f.get("behaviour"):
+        rec["b"] = 1
     return rec
 
 
@@ -191,17 +233,7 @@ def main():
 
     fetched = 0
     for f in by_title.values():
-        key = f.pop("sha1") or f["url"]
-        if key not in kinds:
-            try:
-                kinds[key] = classify(get(f["url"]).decode("utf-8", "replace"))
-                fetched += 1
-            except Exception as err:  # one bad file must not sink the catalogue
-                print(f"warning: could not classify {f['title']}: {err}", file=sys.stderr)
-                continue
-            finally:
-                time.sleep(POLITE_DELAY_S)
-        f["kind"] = kinds.get(key)
+        fetched += describe_code(f, f.pop("sha1") or f["url"], kinds)
 
     files = sorted(by_title.values(), key=lambda f: f["name"].casefold())
     names = [c.removeprefix("Category:") for c in categories]

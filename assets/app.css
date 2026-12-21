@@ -107,6 +107,7 @@ h1 em { color: var(--accent); }
   font: inherit; font-size: .9rem; color: var(--ink); background: var(--panel); cursor: pointer; text-decoration: none;
   border: 1px solid var(--line); border-radius: 999px; padding: .5rem 1rem; display: inline-block;
 }
+.controls [hidden] { display: none; }
 .controls button:hover, .button:hover { border-color: #55534e; }
 .button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 .kind { color: var(--muted); font-size: .85rem; margin-left: .5rem; }

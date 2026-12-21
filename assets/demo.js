@@ -12,7 +12,7 @@ export function demoTour(STEP_MS, MAX_TARGETS) {
   const targets = [];
   const reveals = new Set(); // elements whose :hover shows hidden content (flipbook frames)
   const add = (el, how) => {
-    if (!el || el === doc.documentElement || el.closest('a')) return; // never follow links
+    if (!el || el === doc.documentElement || el === window.isvg?.root || el.closest('a')) return; // never follow links
     if (!targets.some((t) => t.el === el)) targets.push({ el, how });
   };
 
@@ -27,6 +27,13 @@ export function demoTour(STEP_MS, MAX_TARGETS) {
   // 2. Inline script handlers.
   for (const el of doc.querySelectorAll('[onclick], [onmousedown], [onmouseover], [onmouseenter]')) {
     add(el, el.matches('[onclick], [onmousedown]') ? 'click' : 'hover');
+  }
+
+  // Stored code (docs/PUBLISHING.md) registers its handlers through isvg.on instead.
+  for (const [el, type] of Array.isArray(window.isvg?.bound) ? window.isvg.bound : []) {
+    if (!(el instanceof Element)) continue;
+    if (/^(click|mousedown|mouseup)$/.test(type)) add(el, 'click');
+    else if (/^mouse(over|enter)$/.test(type)) add(el, 'hover');
   }
 
   // 3. CSS :hover. A script can't set :hover, so each :hover rule is copied as a .isvg-demo

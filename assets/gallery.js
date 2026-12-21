@@ -25,6 +25,7 @@ let autoplay = (() => {
 
 // Decides whether a card that just became visible should start running.
 function shouldGoLive(file, { hovered }) {
+  if (file.still) return false; // stored code that may not run here: keep the thumbnail
   if (live.size >= MAX_LIVE) return false;
   if (hovered) return true;
   if (!autoplay) return false;
@@ -54,6 +55,12 @@ async function goLive(card, file) {
   try {
     const handle = await liveFrame(file.url, { interactive: false, title: file.name });
     if (!live.has(card)) return handle.dispose(); // left the screen while loading
+    if (handle.stored && !handle.stored.running) {
+      file.still = true;
+      live.delete(card);
+      setKind(card, handle.kind);
+      return wakeVisible(); // give the slot to another card
+    }
     live.set(card, handle);
     card.querySelector('.stage').append(handle.frame);
     handle.frame.addEventListener('load', () => {
