@@ -8,16 +8,20 @@ page says openly that the file carries it.
 ## Stored format (version 1)
 
 ```xml
-<metadata>
-  <isvg:behaviour xmlns:isvg="https://interactive-svg.toolforge.org/ns/1"
-                  version="1" autoplay="tour" sha256="HEX"><![CDATA[ JavaScript ]]></isvg:behaviour>
-</metadata>
+<metadata id="isvg-behaviour" data-isvg-version="1" data-isvg-autoplay="tour"
+          data-isvg-sha256="HEX"><![CDATA[
+JavaScript
+]]></metadata>
 ```
 
-- The namespace and local name identify the block. At most one per file; more than one is invalid.
-- `version` must be `1`. `autoplay` is `self` (the code animates by itself, so no demo tour) or
+- An ordinary SVG `metadata` element, last child of the root. MediaWiki accepts only a fixed list
+  of element namespaces, so a custom one is refused (`uploadscriptednamespace`).
+- Find it by `metadata` in the SVG namespace with `data-isvg-version`, never by id: the id is left
+  out when the drawing already uses it. At most one per file; more than one is invalid.
+- `data-isvg-version` must be `1`. `data-isvg-autoplay` is `self` (the code animates by itself, so no demo tour) or
   `tour` (default).
-- `sha256`: lowercase hex SHA-256 of the UTF-8 code, exactly the element's `textContent`. It
+- `data-isvg-sha256`: lowercase hex SHA-256 of the UTF-8 code, exactly the element's `textContent`,
+  newlines included. It
   detects corruption. It is not a trust signal.
 - The code is always readable plain text. Never base64, compressed or otherwise obscured: Commons
   reviewers must be able to read it. If Commons refuses a file, report that; do not disguise it.
@@ -46,7 +50,7 @@ gallery). Files without a block behave as before.
 
 ## Modules
 
-- `assets/behaviour.js`: `NS`, `VERSION`, `MAX_CODE_BYTES`,
+- `assets/behaviour.js`: `VERSION`, `MAX_CODE_BYTES`,
   `readBehaviour(svgText) -> {code, autoplay, sha256} | null` (throws on an invalid block),
   `buildDocument(svgText, {fit, demoSource}) -> htmlString`.
 - `assets/encoder.js`: `async encode(svgText) -> {svg, code, changes, warnings, errors}`.
