@@ -8,7 +8,7 @@ which the browser could otherwise only learn by downloading the SVG.
 
     python3 tools/build_catalog.py --out catalog.json --cache ~/catalog-cache.json
 
-Kinds are cached by file SHA-1, so an hourly run only downloads files that changed.
+Results are cached by file SHA-1, so an hourly run only downloads files that changed.
 Standard library only, so it runs on Toolforge's python image as is.
 """
 
@@ -87,8 +87,19 @@ def safe_url(value):
     return urllib.parse.urlunsplit(u) if u.scheme in ("http", "https") and u.netloc else ""
 
 
+BEHAVIOUR_NS = "https://interactive-svg.toolforge.org/ns/1"
+
+
+def has_behaviour(text):
+    """True when the file seems to store its code in a behaviour block (docs/PUBLISHING.md). Only a
+    hint for the catalogue: the browser validates the block before running anything."""
+    return BEHAVIOUR_NS in text and re.search(r"<(?:[\w.-]+:)?behaviour[\s>]", text) is not None
+
+
 # Same rules as classify() in assets/live.js.
 def classify(text):
+    if has_behaviour(text):
+        return "script"
     if re.search(r"<script[\s>]", text, re.I) or re.search(r"\son(click|load|mouse\w+|key\w+|pointer\w+)\s*=", text, re.I):
         return "script"
     if re.search(r"<(animate|animateTransform|animateMotion|set)[\s>]", text, re.I):
@@ -133,6 +144,29 @@ def files_in(category):
     return out
 
 
+def describe_code(f, key, cache, fetch=get, delay=POLITE_DELAY_S):
+    """Sets f["kind"] and f["behaviour"], from the cache when it can. Returns 1 if it downloaded.
+
+    The cache maps a SHA-1 to its kind and "b:<SHA-1>" to 0 or 1 for the behaviour block. Entries
+    written before blocks existed lack the second key, so those files are downloaded once more;
+    the kind keeps its old shape, which older versions of this script still read."""
+    done = 0
+    if key not in cache or f"b:{key}" not in cache:
+        try:
+            text = fetch(f["url"]).decode("utf-8", "replace")
+            cache[key] = classify(text)
+            cache[f"b:{key}"] = int(has_behaviour(text))
+            done = 1
+        except Exception as err:  # one bad file must not sink the catalogue
+            print(f"warning: could not classify {f['title']}: {err}", file=sys.stderr)
+        finally:
+            time.sleep(delay)
+    if key in cache:
+        f["kind"] = cache[key]
+    f["behaviour"] = cache.get(f"b:{key}", 0)
+    return done
+
+
 def compact(f, categories):
     """The gallery's critical-path record. URLs are rebuilt in the browser from the hash
     directory and encoded file name (see expand() in assets/commons.js); a URL that would not
@@ -150,6 +184,8 @@ def compact(f, categories):
         rec["t"] = f["thumb"]
     if f"{PAGE}{enc}" != f["page"]:
         rec["p"] = f["page"]
+    if f.get("behaviour"):
+        rec["b"] = 1
     return rec
 
 
@@ -191,17 +227,7 @@ def main():
 
     fetched = 0
     for f in by_title.values():
-        key = f.pop("sha1") or f["url"]
-        if key not in kinds:
-            try:
-                kinds[key] = classify(get(f["url"]).decode("utf-8", "replace"))
-                fetched += 1
-            except Exception as err:  # one bad file must not sink the catalogue
-                print(f"warning: could not classify {f['title']}: {err}", file=sys.stderr)
-                continue
-            finally:
-                time.sleep(POLITE_DELAY_S)
-        f["kind"] = kinds.get(key)
+        fetched += describe_code(f, f.pop("sha1") or f["url"], kinds)
 
     files = sorted(by_title.values(), key=lambda f: f["name"].casefold())
     names = [c.removeprefix("Category:") for c in categories]
