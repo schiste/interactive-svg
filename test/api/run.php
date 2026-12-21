@@ -116,10 +116,10 @@ function svg(string $inside = '', string $before = ''): string
 {
     return $before . '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 9 9">' . $inside . '</svg>';
 }
-function block(string $code, ?string $hash = null, string $version = '1'): string
+function block(string $code, ?string $hash = null, string $version = '1', string $autoplay = 'tour'): string
 {
-    return '<metadata><isvg:behaviour xmlns:isvg="https://interactive-svg.toolforge.org/ns/1" version="' . $version
-        . '" autoplay="tour" sha256="' . ($hash ?? hash('sha256', $code)) . '"><![CDATA[' . $code . ']]></isvg:behaviour></metadata>';
+    return '<metadata id="isvg-behaviour" data-isvg-version="' . $version . '" data-isvg-autoplay="' . $autoplay
+        . '" data-isvg-sha256="' . ($hash ?? hash('sha256', $code)) . '"><![CDATA[' . $code . ']]></metadata>';
 }
 function signedIn(int $now, array $more = []): array
 {
@@ -217,7 +217,12 @@ test('POSTs need a signed-in session and its CSRF value', function () {
 test('clean drawings pass, with and without code', function () {
     same(false, SvgCheck::check(svg('<rect width="9" height="9"/><a href="#x"><image href="data:image/png;base64,AAAA"/></a>')));
     same(true, SvgCheck::check(svg(block("if (1 < 2) { isvg.on('rect', 'click', function () {}); }"))));
-    same(true, SvgCheck::check('<?xml version="1.0" encoding="UTF-8"?>' . "\n" . svg(block('1'))));
+    same(true, SvgCheck::check('<?xml version="1.0" encoding="UTF-8"?>' . "\n" . svg(block("\n1\n", null, '1', 'self'))));
+});
+test('the block is found by its attribute, not its id, among other metadata', function () {
+    $other = '<metadata id="isvg-behaviour"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></metadata>';
+    same(false, SvgCheck::check(svg($other)));
+    same(true, SvgCheck::check(svg($other . str_replace(' id="isvg-behaviour"', '', block('1')))));
 });
 test('code split around ]]> keeps its checksum', function () {
     $code = 'x = a[b[0]]>1;';
@@ -257,6 +262,8 @@ test('damaged, doubled or oversized behaviour blocks are refused', function () {
     refuses(422, fn () => SvgCheck::check(svg(block('1', hash('sha256', '2')))));
     refuses(422, fn () => SvgCheck::check(svg(block('1') . block('2'))));
     refuses(422, fn () => SvgCheck::check(svg(block('1', null, '2'))));
+    refuses(422, fn () => SvgCheck::check(svg(block('1', null, '1', 'always'))));
+    refuses(422, fn () => SvgCheck::check(svg(str_replace('<![CDATA[1]]>', '1<g/>', block('1')))));
     refuses(422, fn () => SvgCheck::check(svg(block(str_repeat('a', SvgCheck::MAX_CODE_BYTES + 1)))));
 });
 

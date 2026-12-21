@@ -7,7 +7,6 @@ final class SvgCheck
 {
     public const MAX_BYTES = 10 * 1024 * 1024; // the same limit as assets/publish.js
     public const MAX_CODE_BYTES = 256 * 1024;
-    private const NS = 'https://interactive-svg.toolforge.org/ns/1';
     private const SVG_NS = 'http://www.w3.org/2000/svg';
     private const FORBIDDEN = ['script', 'handler', 'listener', 'iframe', 'object', 'embed'];
     private const ANIMATION = ['set', 'animate', 'animatetransform', 'animatemotion', 'animatecolor'];
@@ -32,7 +31,7 @@ final class SvgCheck
         $blocks = [];
         foreach ($doc->getElementsByTagName('*') as $element) {
             self::checkElement($element);
-            if ($element->namespaceURI === self::NS && $element->localName === 'behaviour') {
+            if ($element->namespaceURI === self::SVG_NS && $element->localName === 'metadata' && $element->hasAttribute('data-isvg-version')) {
                 $blocks[] = $element;
             }
         }
@@ -108,13 +107,16 @@ final class SvgCheck
             }
         }
         $code = $block->textContent;
-        if ($block->getAttribute('version') !== '1') {
+        if ($block->getAttribute('data-isvg-version') !== '1') {
             throw self::refuse('The behaviour block has an unknown version.');
+        }
+        if ($block->hasAttribute('data-isvg-autoplay') && !in_array($block->getAttribute('data-isvg-autoplay'), ['self', 'tour'], true)) {
+            throw self::refuse('The behaviour block has an unknown autoplay value.');
         }
         if (strlen($code) > self::MAX_CODE_BYTES) {
             throw self::refuse('The code is larger than 256 KB.');
         }
-        if (!hash_equals(hash('sha256', $code), $block->getAttribute('sha256'))) {
+        if (!hash_equals(hash('sha256', $code), $block->getAttribute('data-isvg-sha256'))) {
             throw self::refuse('The code does not match its checksum.');
         }
     }
