@@ -5,21 +5,73 @@
 // own document: its <script>, SMIL and CSS run, Commons' CSP header (which would forbid
 // scripts and framing) does not travel with the bytes, and without allow-same-origin the
 // frame gets an opaque origin, so uploaded code cannot reach this page or its storage.
+//
+// A file may instead store its code in an inert block (docs/PUBLISHING.md). That code runs by
+// itself only if approved.json lists the SHA-1 of the fetched bytes.
 
 import { demoTour } from './demo.js';
 
-const textCache = new Map();
+const BEHAVIOUR_NS = 'https://interactive-svg.toolforge.org/ns/1'; // NS in behaviour.js, which loads on demand
 
-export function fetchSvg(url) {
-  if (!textCache.has(url)) {
-    const p = fetch(url).then((r) => {
+const fileCache = new Map();
+
+// { text, bytes }: the bytes are kept only when the text may hold a behaviour block.
+function fetchFile(url) {
+  if (!fileCache.has(url)) {
+    const p = fetch(url).then(async (r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.text();
+      const bytes = await r.arrayBuffer();
+      const text = new TextDecoder().decode(bytes); // as r.text() does
+      return { text, bytes: text.includes(BEHAVIOUR_NS) ? bytes : null };
     });
-    p.catch(() => textCache.delete(url));
-    textCache.set(url, p);
+    p.catch(() => fileCache.delete(url));
+    fileCache.set(url, p);
   }
-  return textCache.get(url);
+  return fileCache.get(url);
+}
+
+export const fetchSvg = (url) => fetchFile(url).then((f) => f.text);
+
+// ---- Stored code ---------------------------------------------------------------------------
+
+// Loaded once, and only when some file has a block. Revalidated, so that a withdrawn approval
+// does not linger in the browser cache.
+let approvedPromise = null;
+function loadApproved() {
+  approvedPromise ??= fetch(new URL('../approved.json', import.meta.url), { cache: 'no-cache' }).then(async (r) => {
+    if (!r.ok) throw new Error(`approved.json ${r.status}`);
+    const a = await r.json();
+    if (a.version !== 1 || typeof a.files !== 'object') throw new Error('approved.json malformed');
+    return a.files;
+  });
+  approvedPromise.catch(() => { approvedPromise = null; });
+  return approvedPromise;
+}
+
+// The name comes from the URL the bytes came from, not from what a caller says it is showing.
+async function isApproved(url, bytes) {
+  const file = decodeURIComponent(new URL(url, location.href).pathname.split('/').pop());
+  const name = file.replace(/_/g, ' ').replace(/\.svg$/i, '');
+  const [files, digest] = await Promise.all([loadApproved(), crypto.subtle.digest('SHA-1', bytes)]);
+  const sha1 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  return Object.hasOwn(files, name) && Array.isArray(files[name]) && files[name].includes(sha1);
+}
+
+// Returns null when the file has no block after all; otherwise the state for the caller, plus
+// the document to run when its code may run.
+async function readStored(url, { text, bytes }, { fit, demo, runCode }) {
+  const behaviour = await import('./behaviour.js');
+  try {
+    if (!await behaviour.readBehaviour(text)) return null;
+    // Unreadable approvals mean "not approved", never "run it".
+    const approved = await isApproved(url, bytes).catch((err) => { console.warn(err); return false; });
+    if (!approved && !runCode) return { state: { approved, running: false, error: null } };
+    const html = behaviour.buildDocument(text, { fit, demoSource: demo ? demoSource() : '' });
+    behaviour.confineFrames();
+    return { state: { approved, running: true, error: null }, html };
+  } catch (err) {
+    return { state: { approved: false, running: false, error: err.message } };
+  }
 }
 
 // What makes the file move: used for the badges and the filter.
@@ -34,6 +86,19 @@ const DEMO_STEP_MS = 1800;
 const DEMO_MAX_TARGETS = 12;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+// Starts after the file's own load handlers, so it sees the drawing as its scripts left it.
+const demoSource = () => `addEventListener('load', () => setTimeout(() => (${demoTour})(${DEMO_STEP_MS}, ${DEMO_MAX_TARGETS}), 600));`;
+
+export function fitRoot(svg) {
+  const w = parseFloat(svg.getAttribute('width'));
+  const h = parseFloat(svg.getAttribute('height'));
+  if (!svg.hasAttribute('viewBox') && w > 0 && h > 0) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  if (svg.hasAttribute('viewBox')) {
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', '100%');
+  }
+}
+
 // Prepares the copy that runs. "fit" makes the drawing scale to its frame (many files declare
 // a fixed pixel size; scripts reading the root's width still get a number via the viewBox).
 // "demo" appends the tour from demo.js, which runs inside the drawing's own document.
@@ -42,29 +107,41 @@ function prepare(text, { fit, demo }) {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const svg = doc.documentElement;
   if (doc.querySelector('parsererror') || svg.localName !== 'svg') return text;
-  if (fit) {
-    const w = parseFloat(svg.getAttribute('width'));
-    const h = parseFloat(svg.getAttribute('height'));
-    if (!svg.hasAttribute('viewBox') && w > 0 && h > 0) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    if (svg.hasAttribute('viewBox')) {
-      svg.setAttribute('width', '100%');
-      svg.setAttribute('height', '100%');
-    }
-  }
+  if (fit) fitRoot(svg);
   if (demo) {
     const script = doc.createElementNS(SVG_NS, 'script');
-    // Starts after the file's own load handlers, so it sees the drawing as its scripts left it.
-    script.textContent = `addEventListener('load', () => setTimeout(() => (${demoTour})(${DEMO_STEP_MS}, ${DEMO_MAX_TARGETS}), 600));`;
+    script.textContent = demoSource();
     svg.append(script);
   }
   return new XMLSerializer().serializeToString(doc);
 }
 
-// Returns { frame, kind, dispose }. The caller inserts the frame and calls dispose() to stop it.
+// The drawing as an image: no code, inside or outside the block, runs in an <img>.
+function stillImage(url, { fit, title }) {
+  const img = document.createElement('img');
+  img.className = 'live-frame';
+  img.alt = title;
+  if (!fit) img.style.cssText = 'inset: 0 auto auto 0; width: auto; height: auto';
+  img.src = url;
+  return img;
+}
+
+// Returns { frame, kind, stored, dispose }. The caller inserts the frame and calls dispose() to
+// stop it. `stored` is null for a file without a behaviour block; otherwise
+// { approved, running, error }, and when not running `frame` is a still image. `error` says why
+// an invalid block was refused. `runCode` runs a valid block that is not approved: pass it only
+// on the reader's explicit request.
 // The frame posts { isvgDemo: 'playing' | 'stopped' | 'none', targets } as the tour changes state.
-export async function liveFrame(url, { fit = true, demo = true, interactive = true, title = '' } = {}) {
-  const text = await fetchSvg(url);
-  const blobUrl = URL.createObjectURL(new Blob([prepare(text, { fit, demo })], { type: 'image/svg+xml' }));
+export async function liveFrame(url, { fit = true, demo = true, interactive = true, title = '', runCode = false } = {}) {
+  const file = await fetchFile(url);
+  const stored = file.bytes && await readStored(url, file, { fit, demo, runCode });
+  if (stored && !stored.state.running) {
+    const frame = stillImage(url, { fit, title });
+    return { frame, kind: 'script', stored: stored.state, dispose: () => frame.remove() };
+  }
+  const blobUrl = URL.createObjectURL(stored
+    ? new Blob([stored.html], { type: 'text/html' })
+    : new Blob([prepare(file.text, { fit, demo })], { type: 'image/svg+xml' }));
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
@@ -74,7 +151,8 @@ export async function liveFrame(url, { fit = true, demo = true, interactive = tr
   frame.src = blobUrl;
   return {
     frame,
-    kind: classify(text),
+    kind: stored ? 'script' : classify(file.text),
+    stored: stored ? stored.state : null,
     dispose() {
       frame.remove();
       URL.revokeObjectURL(blobUrl);
