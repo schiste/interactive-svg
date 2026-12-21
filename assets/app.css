@@ -15,7 +15,9 @@
   --danger: #b3261e;
   --radius: 3px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --display: "Avenir Next", Avenir, "Segoe UI Variable Display", "Segoe UI", Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+  /* Keep this list short: Avenir Next has no arrows, so "←" makes Chrome look up every name after
+     it, and each missing one delayed the first drawing (about 90 ms for four on a Mac). */
+  --display: "Avenir Next", system-ui, "Segoe UI", sans-serif;
   --serif: var(--display); /* older name for the heading face */
   --gutter: clamp(1rem, 4vw, 3.5rem);
   --page: 1560px;
