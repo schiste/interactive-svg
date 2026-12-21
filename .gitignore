@@ -2,3 +2,6 @@
 # built on Toolforge by tools/build_catalog.py
 catalog.json
 details.json
+
+# third-party files fetched by the encoder tests
+test/encoder/cache/
