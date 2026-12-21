@@ -176,7 +176,8 @@ try {
       .then(() => { $('description').textContent = file.description || 'No description on Commons.'; });
     document.body.classList.remove('loading');
     await mount(file);
-    showRelated(file, files);
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
+    idle(() => showRelated(file, files)); // below the fold: never ahead of the drawing
   } else {
     notFound('Drawing not found', name
       ? `“${name}” is not in Category:Interactive SVG. It may have been renamed or removed on Commons.`

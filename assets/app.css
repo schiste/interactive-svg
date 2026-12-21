@@ -166,8 +166,7 @@ h1, h2 { font-family: var(--display); }
 .skeleton .stage { background: var(--panel); }
 .error { color: var(--danger); grid-column: 1 / -1; }
 
-main { min-height: 100vh; } /* so a short result list can still scroll up to the search bar */
-.view main { min-height: 0; }
+main:has(> .grid) { min-height: 100vh; } /* so a short result list can still scroll up to the search bar */
 .empty { padding-block: 2.5rem 6rem; min-height: 50vh; }
 .empty h2 { font-size: 1.75rem; line-height: 1.2; margin: 0; overflow-wrap: anywhere; }
 .empty p { margin: .6rem 0 0; color: var(--muted); }
@@ -232,6 +231,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 
 .missing .stage-wrap, .missing .info > :not(h1, .description), .missing .pager { display: none; }
 .missing .detail { grid-template-columns: minmax(0, 1fr); min-height: 60vh; }
+body.loading .filters { visibility: hidden; } /* its height is reserved */
 body.loading .info h1 { opacity: .6; }
 body.loading .info > :not(h1), body.loading .pager { visibility: hidden; }
 
