@@ -35,12 +35,14 @@ async function mount(file) {
   $('kind').textContent = KIND_TEXT[handle.kind];
   const stored = handle.stored;
   $('run').hidden = !stored || stored.running || Boolean(stored.error);
-  if (!$('run').hidden) $('kind').textContent = 'The code in this drawing has not been reviewed; if you run it, it stays isolated from this page and cannot load or send files, though it might reveal your IP address.';
+  if (!$('run').hidden) $('kind').textContent = 'The code in this drawing has not been reviewed; if you run it, it stays isolated from this page, but it could contact another server and reveal your IP address and what you do in the drawing.';
   if (stored?.error) $('kind').textContent = `The code in this drawing cannot run: ${stored.error}.`;
   const kind = handle.kind;
   const frame = handle.frame;
   onmessage = (e) => {
-    if (e.source === frame.contentWindow && e.data && e.data.isvgDemo) $('kind').textContent = tourState(kind, e.data);
+    // The drawing may post anything: only known states and a real number reach the page.
+    if (e.source !== frame.contentWindow || !['playing', 'stopped', 'none'].includes(e.data?.isvgDemo)) return;
+    if (Number.isSafeInteger(e.data.targets)) $('kind').textContent = tourState(kind, e.data);
   };
 }
 

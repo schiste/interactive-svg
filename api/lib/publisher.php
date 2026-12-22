@@ -29,7 +29,7 @@ final class Publisher
         $login = $session['login'] ?? null;
         unset($session['login']); // one use, whatever happens
         $state = $query['state'] ?? null;
-        if (!is_array($login) || !is_string($state) || !hash_equals($login['state'], $state)
+        if (!is_string($login['state'] ?? null) || !is_string($login['verifier'] ?? null) || !is_int($login['at'] ?? null) || !is_string($state) || !hash_equals($login['state'], $state)
             || $this->now - $login['at'] > self::LOGIN_SECONDS) {
             return 'failed';
         }

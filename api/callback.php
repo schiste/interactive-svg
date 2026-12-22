@@ -5,12 +5,11 @@ require __DIR__ . '/lib/web.php';
 
 Web::start('GET');
 $config = Config::load() ?? Web::backToPage('unavailable');
-if (!Web::session($config, false)) {
-    Web::backToPage('failed');
-}
-$outcome = Web::publisher($config)->finishLogin($_SESSION, $_GET);
+$signIn = Web::takeLogin();
+$outcome = Web::publisher($config)->finishLogin($signIn, $_GET);
 if ($outcome === 'ok') {
-    $_SESSION['seen'] = time();
-    session_regenerate_id(true); // the id from before sign-in must not be worth anything
+    Web::session($config, true);
+    session_regenerate_id(true); // an id from before this sign-in must not be worth anything
+    $_SESSION = $signIn + ['seen' => time()];
 }
 Web::backToPage($outcome);

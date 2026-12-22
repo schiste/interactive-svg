@@ -7,6 +7,7 @@ final class SvgCheck
 {
     public const MAX_BYTES = 10 * 1024 * 1024; // the same limit as assets/publish.js
     public const MAX_CODE_BYTES = 256 * 1024;
+    public const MAX_TAGS = 200000;
     private const SVG_NS = 'http://www.w3.org/2000/svg';
     private const FORBIDDEN = ['script', 'handler', 'listener', 'iframe', 'object', 'embed'];
     private const ANIMATION = ['set', 'animate', 'animatetransform', 'animatemotion', 'animatecolor'];
@@ -23,13 +24,18 @@ final class SvgCheck
         if (str_contains($svg, "\0") || !mb_check_encoding($svg, 'UTF-8')) {
             throw self::refuse('The file must be encoded in UTF-8.');
         }
+        // Far above any real drawing; keeps the tree's memory and the walk below bounded.
+        if (substr_count($svg, '<') > self::MAX_TAGS) {
+            throw self::refuse('The file has too many elements.');
+        }
         $doc = self::parse($svg);
         $root = $doc->documentElement;
         if ($root === null || $root->localName !== 'svg' || $root->namespaceURI !== self::SVG_NS) {
             throw self::refuse('The file is not an SVG drawing.');
         }
         $blocks = [];
-        foreach ($doc->getElementsByTagName('*') as $element) {
+        // Not getElementsByTagName('*'): PHP 8.2 walks that live list from the root at every step.
+        foreach ((new DOMXPath($doc))->query('//*') as $element) {
             self::checkElement($element);
             if ($element->namespaceURI === self::SVG_NS && $element->localName === 'metadata' && $element->hasAttribute('data-isvg-version')) {
                 $blocks[] = $element;

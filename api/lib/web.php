@@ -14,6 +14,8 @@ final class Web
 {
     // __Host-: Secure, no Domain, so no other site on toolforge.org can read or set it.
     private const COOKIE = '__Host-isvg-publisher';
+    private const LOGIN_COOKIE = '__Host-isvg-login';
+    private const LOGIN_SECONDS = 600;
     private const IDLE_SECONDS = 4 * 3600;
 
     public static function start(string $method): void
@@ -41,10 +43,12 @@ final class Web
     // Starts the session; without $create, only when the browser already has one.
     public static function session(Config $config, bool $create): bool
     {
-        if (!$create && !isset($_COOKIE[self::COOKIE])) {
+        $dir = $config->sessionDir;
+        $id = $_COOKIE[self::COOKIE] ?? null;
+        // An unknown id must not make a new file: only a completed sign-in does that.
+        if (!$create && (!is_string($id) || !preg_match('/^[A-Za-z0-9,-]{22,256}$/D', $id) || !is_file("$dir/sess_$id"))) {
             return false;
         }
-        $dir = $config->sessionDir;
         if (!is_dir($dir)) {
             @mkdir($dir, 0700);
         }
@@ -72,6 +76,23 @@ final class Web
         }
         $_SESSION['seen'] = time();
         return true;
+    }
+
+    // A sign-in under way lives in the browser, so starting one stores nothing on the server.
+    public static function keepLogin(?array $login): void
+    {
+        setcookie(self::LOGIN_COOKIE, $login === null ? '' : json_encode($login), [
+            'expires' => $login === null ? 1 : time() + self::LOGIN_SECONDS,
+            'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Lax',
+        ]);
+    }
+
+    public static function takeLogin(): array
+    {
+        self::keepLogin(null); // one use
+        $raw = $_COOKIE[self::LOGIN_COOKIE] ?? null;
+        $login = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($login) ? ['login' => $login] : [];
     }
 
     // For every POST: the author's session, our own page as the origin, and the CSRF header.

@@ -15,6 +15,7 @@ ssh login.toolforge.org
 become interactive-svg
 toolforge webservice php8.2 shell
 php ~/www/static/test/api/run.php      # expect "N passed, 0 failed"
+cd ~/www/static && bash test/api/web.sh     # expect "all passed"
 for f in ~/www/static/api/*.php ~/www/static/api/lib/*.php; do php -l "$f"; done
 exit
 ```

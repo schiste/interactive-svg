@@ -155,7 +155,14 @@ export async function liveFrame(url, { fit = true, demo = true, interactive = tr
   frame.className = 'live-frame';
   if (!interactive) frame.tabIndex = -1;
   if (stored) stored.load(frame);
-  else frame.src = blobUrl;
+  else {
+    // Once the frame has loaded, the URL has done its job. Revoked, it can't be reopened in a tab
+    // of its own. The timer is for a file that holds back its load event.
+    const revoke = () => URL.revokeObjectURL(blobUrl);
+    frame.addEventListener('load', revoke, { once: true });
+    setTimeout(revoke, 5000);
+    frame.src = blobUrl;
+  }
   return {
     frame,
     kind: stored ? 'script' : classify(file.text),

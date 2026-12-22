@@ -167,7 +167,12 @@ export function loadDetails(files) {
 export async function loadCatalog() {
   try {
     const hit = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-    if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.catalog;
+    const age = hit ? Date.now() - hit.at : -1;
+    if (age >= 0 && age < CACHE_TTL_MS) {
+      // Storage is not trusted either: these end up in links and frames.
+      for (const f of hit.catalog.files) for (const k of ['url', 'thumb', 'page', 'licenseUrl']) f[k] = safeUrl(f[k]);
+      return hit.catalog;
+    }
   } catch { /* corrupt or unavailable storage: refetch */ }
   const catalog = await prebuiltCatalog().catch((err) => {
     console.warn('Falling back to the Commons API:', err.message);

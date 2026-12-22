@@ -263,6 +263,33 @@ try {
   await open('/view.html?file=Self');
   v = await evaluate(view);
   check('detail page: approved code runs with no button', !v.button && v.frame === 'iframe' && v.live, v);
+  await open('/view.html?file=Spin');
+  await sleep(300);
+  check('an ordinary file\'s blob: URL is dead once its frame has loaded', await evaluate(
+    "(async () => { const u = document.querySelector('#stage iframe').src; return u.startsWith('blob:') && await fetch(u).then(() => false, () => true); })()"));
+  const forged = await evaluate(`(async () => {
+    const w = document.querySelector('#stage iframe').contentWindow, kind = document.getElementById('kind');
+    const say = async (data) => { dispatchEvent(new MessageEvent('message', { data, source: w })); return kind.textContent; };
+    const texts = [await say({ isvgDemo: 'playing', targets: '0 parts. SIGN IN AGAIN' }), await say({ isvgDemo: 'constructor', targets: 1 }), await say({ isvgDemo: 'playing', targets: 7 })];
+    return [texts[0].includes('SIGN IN'), texts[1] === texts[0], texts[2].includes('7')];
+  })()`);
+  check('a drawing cannot write its own words into the page', forged.join() === 'false,true,true', forged);
+  const planted = await evaluate(`(async () => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('isvg:catalog'));
+    const saved = localStorage.getItem(key);
+    const { loadCatalog } = await import('/assets/commons.js');
+    const read = async (at) => {
+      const hit = JSON.parse(saved);
+      hit.at = at; hit.catalog.files[0].page = 'javascript:alert(1)'; hit.catalog.files[0].name = 'PLANTED';
+      localStorage.setItem(key, JSON.stringify(hit));
+      const f = (await loadCatalog()).files[0];
+      return f.name + ' ' + /^javascript:/.test(f.page);
+    };
+    const out = [await read(Date.now() - 1000), await read(Date.now() + 1e12)];
+    localStorage.setItem(key, saved);
+    return out;
+  })()`);
+  check('a planted catalogue cache cannot add a script link or live forever', planted[0] === 'PLANTED false' && !planted[1].startsWith('PLANTED'), planted);
   await open('/');
   await sleep(1500);
   const cards = await evaluate(`Object.fromEntries([...document.querySelectorAll('.card')].map((c) => [c.file.name, [...c.querySelectorAll('.live-frame')].map((f) => f.localName).join()]))`);

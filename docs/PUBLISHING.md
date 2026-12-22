@@ -50,8 +50,11 @@ does not stop it from navigating itself to another site, so the page that frames
 never a blob: URL: that has the site's origin, so opening the frame in a new tab would run the code
 outside the sandbox. `loadWhenLaidOut(frame, html)` does so once the frame has a size, so that the
 code can measure text from its first line. A `srcdoc` frame inherits the page's own CSP, which must allow inline scripts.
-Known gap: no CSP directive stops WebRTC in Chrome. It is removed from the document, but code that
-builds a nested frame can still reach it, which could reveal the reader's IP address.
+Known gaps, for which no reliable block is known: `<link rel="dns-prefetch">` and `preconnect` ignore
+the CSP, and code that builds a nested frame can reach WebRTC although it is removed from the
+document. Running code can therefore contact another server, which reveals the reader's IP address,
+and pass on small amounts of data such as what the reader does in the drawing. Never approve code
+that uses any of the three.
 
 ## Trust
 

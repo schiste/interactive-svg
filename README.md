@@ -61,6 +61,7 @@ signing in on. Without that setup, preparing and downloading still work.
 ```sh
 node test/publish/run.mjs [folder for screenshots]   # the page, headless Chrome, fake api/
 php test/api/run.php                                 # the backend logic, fake network
+bash test/api/web.sh                                 # sessions, cookies and uploads over HTTP
 ```
 
 ## Pages
