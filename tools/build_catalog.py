@@ -13,6 +13,7 @@ Standard library only, so it runs on Toolforge's python image as is.
 """
 
 import argparse
+import calendar
 import html
 import json
 import os
@@ -130,15 +131,21 @@ def classify(text):
     return "static"
 
 
-def refuse_shrunk(path, count, allowed):
-    """Keeps the published catalogue when the new list looks incomplete."""
+SHRINK_HOLD_S = 3 * 3600
+
+
+def refuse_shrunk(path, count):
+    """Keeps the published catalogue when the new list looks incomplete, but only for a few hours:
+    files that were added in bulk and then removed from Commons must not stay listed here."""
     try:
         with open(path, encoding="utf-8") as f:
-            before = len(json.load(f)["files"])
-    except (OSError, ValueError, KeyError):
+            old = json.load(f)
+        before = len(old["files"])
+        age = time.time() - calendar.timegm(time.strptime(old["built"], "%Y-%m-%dT%H:%M:%SZ"))
+    except (OSError, ValueError, KeyError, TypeError):
         return
-    if count < before * 0.8 and not allowed:
-        raise SystemExit(f"{count} files instead of {before}: not published. If that is right, run once with --allow-shrink.")
+    if count < before * 0.8 and age < SHRINK_HOLD_S:
+        raise SystemExit(f"{count} files instead of {before}: not published yet, in case the answer was incomplete.")
 
 
 def files_in(category):
@@ -233,7 +240,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default="catalog.json")
     ap.add_argument("--details", help="descriptions file (default: details.json next to --out)")
-    ap.add_argument("--allow-shrink", action="store_true", help="publish even if a fifth of the files is gone")
     ap.add_argument("--cache", default=os.path.expanduser("~/catalog-cache.json"))
     args = ap.parse_args()
 
@@ -261,7 +267,8 @@ def main():
     for f in by_title.values():
         fetched += describe_code(f, f.pop("sha1") or f["url"], kinds)
 
-    refuse_shrunk(args.out, len(by_title), args.allow_shrink)
+    write_atomic(args.cache, kinds)
+    refuse_shrunk(args.out, len(by_title))
     files = sorted(by_title.values(), key=lambda f: f["name"].casefold())
     names = [c.removeprefix("Category:") for c in categories]
     built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -271,7 +278,6 @@ def main():
     details = args.details or os.path.join(os.path.dirname(os.path.abspath(args.out)), "details.json")
     write_atomic(details, {"version": VERSION, "built": built, "descriptions": {f["name"]: f["description"] for f in files}})
     print(f"{overrides} files keep explicit URLs")
-    write_atomic(args.cache, kinds)
     print(f"{len(files)} files, {fetched} SVGs downloaded to classify, written to {args.out}")
 
 

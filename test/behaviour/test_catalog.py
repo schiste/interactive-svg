@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.dont_write_bytecode = True
@@ -38,13 +39,17 @@ class Catalog(unittest.TestCase):
     def test_shrunk_catalogue_is_not_published(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "c.json")
-            bc.refuse_shrunk(path, 0, False)  # nothing published yet
-            with open(path, "w") as f:
-                json.dump({"files": [0] * 10}, f)
-            bc.refuse_shrunk(path, 8, False)
-            bc.refuse_shrunk(path, 7, True)
+            bc.refuse_shrunk(path, 0)  # nothing published yet
+
+            def published(age):
+                with open(path, "w") as f:
+                    json.dump({"built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - age)), "files": [0] * 10}, f)
+            published(3600)
+            bc.refuse_shrunk(path, 8)
             with self.assertRaises(SystemExit):
-                bc.refuse_shrunk(path, 7, False)
+                bc.refuse_shrunk(path, 7)
+            published(4 * 3600)
+            bc.refuse_shrunk(path, 7)  # a loss that lasts is real
 
     def test_line_breaks_separate_words(self):
         self.assertEqual(bc.plain("Original by A<br>derivative by <b>B</b>.<p>C</p>D"), "Original by A derivative by B. C D")
