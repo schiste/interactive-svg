@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Interactive SVG · a live gallery from Wikimedia Commons</title>
   <meta name="description" content="Every file in Wikimedia Commons' Interactive SVG category, running live.">
   <link rel="preconnect" href="https://thumb.wikimedia.org">
@@ -16,31 +17,83 @@
       document.write(
         '<link rel="stylesheet" href="' + a + 'app.css">' +
         '<link rel="preload" href="' + base + 'catalog.json" as="fetch" crossorigin>' +
-        ['commons.js', 'live.js', 'demo.js', entry].map(function (m) { return '<link rel="modulepreload" href="' + a + m + '">'; }).join('') +
+        ['commons.js', 'live.js', 'demo.js', 'card.js', entry].map(function (m) { return '<link rel="modulepreload" href="' + a + m + '">'; }).join('') +
         '<script type="module" src="' + a + entry + '"><\/script>');
     })('gallery.js');
   </script>
 </head>
 <body class="loading">
-  <header class="hero">
-    <h1>Drawings that <em>move</em>.</h1>
-    <p class="lede">Some of the most portable interactive graphics on Wikimedia are single SVG files on Commons,
-      with hover highlights, clickable labels, buttons and animations. That interactivity only works when the
-      file is opened directly, not as a thumbnail, so this gallery runs every one of them live.</p>
-    <div class="toolbar">
-      <label class="search">
-        <span class="sr-only">Search</span>
-        <input id="search" type="search" placeholder="Search titles, authors, descriptions" autocomplete="off">
-      </label>
-      <div id="chips" class="chips" role="group" aria-label="Collections"></div>
-      <span id="count" class="count" aria-live="polite"></span>
-      <button id="autoplay" type="button" class="chip toggle" aria-pressed="true">Live previews</button>
-    </div>
+  <header class="site">
+    <a class="brand" href="./" aria-current="page">Interactive SVG</a>
+    <a class="publish" href="publish.html">Publish yours</a>
   </header>
 
-  <main id="grid" class="grid" aria-busy="false">
-    <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
-    <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+  <section class="hero">
+    <div class="intro">
+      <h1>Drawings that move.</h1>
+      <p class="lede">Some of the most portable interactive graphics on Wikimedia are single SVG files on Commons,
+        with hover highlights, clickable labels, buttons and animations. That interactivity only works when the
+        file is opened directly, not as a thumbnail, so this gallery runs every one of them live.</p>
+    </div>
+    <figure id="feature" class="feature">
+      <div id="feature-stage" class="stage selected"><img alt="" fetchpriority="high" decoding="async"></div>
+      <figcaption>
+        <p class="feature-name"><a id="feature-title">&nbsp;</a> <span id="feature-credit" class="sub"></span></p>
+        <div class="feature-actions">
+          <button id="feature-play" type="button" class="button primary" hidden>Play</button>
+          <button id="feature-next" type="button" class="button">Show another</button>
+        </div>
+        <p id="feature-note" class="feature-note">&nbsp;</p>
+      </figcaption>
+    </figure>
+  </section>
+
+  <div id="toolbar" class="toolbar" role="search">
+    <label class="search">
+      <span class="sr-only">Search</span>
+      <input id="search" type="search" placeholder="Search titles, authors, descriptions" autocomplete="off" enterkeyhint="search">
+    </label>
+    <div class="filters">
+      <div id="chips" class="chips" role="group" aria-label="Collections"></div>
+      <div id="kinds" class="chips" role="group" aria-label="Kind of interaction"></div>
+    </div>
+  </div>
+
+  <div id="results" class="results">
+    <p id="count" class="count" role="status"></p>
+    <label class="sort">Sort by
+      <select id="sort" autocomplete="off">
+        <option value="title">Title</option>
+        <option value="author">Author</option>
+        <option value="smallest">Smallest file</option>
+        <option value="largest">Largest file</option>
+      </select>
+    </label>
+    <button id="autoplay" type="button" class="toggle" aria-pressed="true">Live previews</button>
+  </div>
+
+  <main>
+    <div id="grid" class="grid">
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+      <div class="skeleton"><div class="stage"></div></div>
+    </div>
+    <section id="empty" class="empty" hidden>
+      <h2 id="empty-title"></h2>
+      <p id="empty-hint"></p>
+      <p class="links">
+        <button id="empty-widen" type="button" class="button primary"></button>
+        <button id="empty-clear" type="button" class="button">Clear search</button>
+        <a id="empty-commons" class="button">Search all SVGs on Commons</a>
+      </p>
+    </section>
+    <noscript><p class="error">This gallery needs JavaScript. The same files are in
+      <a href="https://commons.wikimedia.org/wiki/Category:Interactive_SVG">Category:Interactive SVG on Wikimedia Commons</a>.</p></noscript>
   </main>
 
   <footer class="foot">
