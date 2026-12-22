@@ -19,8 +19,8 @@ jobs:
     env:
       CHROME: /usr/bin/google-chrome
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: node test/${{ matrix.suite }}/run.mjs
@@ -28,14 +28,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: python3 test/behaviour/test_catalog.py
   php:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container: php:8.2-cli # the version on Toolforge
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: find api test -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php test/api/run.php
       - run: bash test/api/web.sh

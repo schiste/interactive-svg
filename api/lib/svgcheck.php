@@ -32,7 +32,7 @@ final class SvgCheck
         // Two limits before libxml2 sees the file, because it compares every attribute of an element
         // with all the others. The quantifiers are possessive, so neither search backtracks; a
         // result of false means PCRE gave up. First, a DOCTYPE may declare nothing: it could add
-        // attributes that are not in the text. It can only follow white space, <?...?> and comments.
+        // attributes that are not in the text. It can only follow white space, instructions and comments.
         $prolog = '(?:\xEF\xBB\xBF)?+(?:\s++|<\?(?:[^?]++|\?(?!>))*+\?>|<!--(?:[^-]++|-(?!->))*+-->)*+';
         if (preg_match('~\A' . $prolog . '<!DOCTYPE(?:[^"\'\[>]++|"[^"]*+"|\'[^\']*+\')*+\[~', $svg) !== 0) {
             throw self::refuse('The file declares XML entities, which are not accepted.');
