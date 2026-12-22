@@ -1,7 +1,9 @@
 import { encode } from '../../assets/encoder.js';
 import { checkSvg } from '../../assets/commons-filter.js';
 import { scanJs } from '../../assets/js-scan.js';
+import { scanXml } from '../../assets/xml-scan.js';
 import { runEncoded, runOriginal } from './harness.js';
+import { filterCases } from './filter-cases.js';
 
 const results = [];
 const X = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
@@ -94,6 +96,12 @@ async function filterTests() {
     refuses(`<!-- <html> -->${body}`, 'uploadscripted');
     refuses(`<?xml version="1.0" encoding="UTF-7"?>${body}`, 'uploadscripted');
   });
+}
+
+async function filterCaseTests() {
+  for (const [name, source, expected] of filterCases) {
+    await test(`filter case: ${name}`, () => equal(codes(checkSvg(source)), expected, 'codes'));
+  }
 }
 
 async function encoderTests() {
@@ -327,8 +335,18 @@ async function realTests(files) {
   }
 }
 
+async function scanTests() {
+  await test('a DOCTYPE ends where XML says, whatever its comments and instructions hold', () => {
+    for (const doctype of ["<!DOCTYPE svg [<?a it's?>]>", "<!DOCTYPE svg [<!-- it's ]> -->]>", '<!DOCTYPE svg [<!ENTITY a "]>">]>', '<!DOCTYPE svg "']) {
+      equal(scanXml(`${doctype}<svg/>`)[0].end, doctype.endsWith('>') ? doctype.length : doctype.length + 6, doctype);
+    }
+  });
+}
+
 export async function run(realFiles) {
+  await scanTests();
   await filterTests();
+  await filterCaseTests();
   await encoderTests();
   await realTests(realFiles);
   return results;

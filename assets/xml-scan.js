@@ -44,10 +44,15 @@ export function scanXml(text) {
 function doctypeEnd(text, start) {
   let i = start + 2;
   let inSubset = false;
+  const skip = (mark, from) => { // to the end of what must not be read as markup
+    const at = text.indexOf(mark, from);
+    i = at < 0 ? text.length : at + mark.length - 1;
+  };
   while (i < text.length) {
     const c = text[i];
-    if (c === '"' || c === "'") i = text.indexOf(c, i + 1);
-    else if (text.startsWith('<!--', i)) i = text.indexOf('-->', i) + 2;
+    if (c === '"' || c === "'") skip(c, i + 1);
+    else if (text.startsWith('<!--', i)) skip('-->', i + 4);
+    else if (text.startsWith('<?', i)) skip('?>', i + 2);
     else if (c === '[') inSubset = true;
     else if (c === ']') inSubset = false;
     else if (c === '>' && !inSubset) return i + 1;
