@@ -1,19 +1,22 @@
 /* The page is a drawing editor's canvas: neutral grey, white sheets, and one guide colour that
-   means "you have hold of this" (selection box, focus, primary action). The drawings bring the
+   means "you have hold of this" (selection box, focus, primary action) and fills the title band. The drawings bring the
    rest of the colour. publish.html reuses these custom property names. */
 :root {
   --ink: #14171c;
   --muted: #4c545f;
-  --bg: #e8ebee;
-  --panel: #f8f9fa;
-  --line: #c3c9d0;
+  --bg: #f1f3f5;
+  --panel: #fff;
+  --line: #d3d8de;
   --edge: #767f8b; /* control borders: 3:1 on --bg and --panel */
   --paper: #fff;   /* Commons shows transparent drawings on white, in both themes */
   --accent: #b80068;
   --accent-ink: #fff;
+  --band: #b80068;
+  --on-band: #fff;
+  --on-band-soft: #ffe3f1;
   --live: #0a7040;
   --danger: #b3261e;
-  --radius: 3px;
+  --radius: 8px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   /* Keep this list short: Avenir Next has no arrows, so "←" makes Chrome look up every name after
      it, and each missing one delayed the first drawing (about 90 ms for four on a Mac). */
@@ -33,6 +36,7 @@
     --edge: #7f8997;
     --accent: #ff8cc6;
     --accent-ink: #33001c;
+    --band: #86064f;
     --live: #63d99f;
     --danger: #ff9d94;
     color-scheme: dark;
@@ -93,43 +97,60 @@ h1, h2 { font-family: var(--display); }
   background-repeat: no-repeat;
 }
 
-/* ---- Hero ------------------------------------------------------------------------- */
-.hero {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(36rem, 52%)); gap: 2rem clamp(2rem, 5vw, 6rem);
-  align-items: center; padding-block: 1.25rem 2.25rem;
+/* ---- Title band ------------------------------------------------------------------- */
+/* Header, title, live drawing, search and filters. It sticks with a negative offset (--stick,
+   measured in gallery.js), so that only its last row, the search bar, stays on screen. */
+.band {
+  position: sticky; top: var(--stick, -100vh); z-index: 5; overflow: clip; background: var(--band); color: var(--on-band);
 }
-.hero h1 { font-weight: 700; font-size: clamp(2.6rem, 6.2vw, 5.75rem); line-height: .98; letter-spacing: -.035em; margin: 0; text-wrap: balance; }
-.lede { max-width: 54ch; color: var(--muted); font-size: 1.08rem; line-height: 1.55; margin: 1.5rem 0 0; }
-.feature { margin: 0; min-width: 0; }
-.feature figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem 1rem; padding-top: .85rem; align-items: start; }
-.feature-name { margin: 0; min-height: 3rem; }
+.band :focus-visible { outline-color: var(--on-band); }
+.band .button, .band .publish, .band .chip { background: transparent; color: var(--on-band); border-color: rgb(255 255 255 / .6); border-radius: 2rem; }
+.band .button:hover, .band .publish:hover, .band .chip:hover { background: rgb(255 255 255 / .14); border-color: var(--on-band); }
+.band .button.primary, .band .publish { background: var(--on-band); color: #8c0050; border-color: var(--on-band); }
+.band .button.primary:hover, .band .publish:hover { background: var(--on-band-soft); }
+
+.hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(31rem, 46%)); gap: 1.5rem clamp(2rem, 6vw, 7rem);
+  align-items: center; padding-block: .75rem 1.25rem;
+}
+.hero h1 { font-weight: 700; font-size: clamp(2.75rem, 7vw, 6.5rem); line-height: .94; letter-spacing: -.045em; margin: 0; text-wrap: balance; }
+.lede { max-width: 58ch; color: var(--muted); font-size: 1.05rem; line-height: 1.5; margin: 1.4rem 0 0; }
+.feature { margin: 0; min-width: 0; isolation: isolate; }
+.feature .stage { aspect-ratio: 3 / 2; border-radius: 8px; }
+.feature .stage img, .feature .live-frame { border-radius: inherit; }
+/* The next frames, fanned out behind the current one as an animator's onion skin. */
+.fan::before, .fan::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform-origin: 100% 100%;
+  background: rgb(255 255 255 / .16); border: 1.5px solid rgb(255 255 255 / .55); transform: rotate(var(--turn));
+}
+.fan { --turn: 2.2deg; }
+.fan::after { transform: rotate(calc(2 * var(--turn))); }
+.feature figcaption { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding-top: .9rem; align-items: start; }
+.feature-name { margin: 0; min-height: 2.8rem; line-height: 1.4; }
 .feature-name a { font-weight: 600; display: block; width: fit-content; }
+.band .lede, .feature-name .sub, .feature-note { color: var(--on-band-soft); }
 .feature-actions { display: flex; gap: .5rem; }
-.feature-note { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: .875rem; }
+.feature-note { grid-column: 1 / -1; margin: 0; font-size: .875rem; }
 @media (max-width: 860px) {
-  .hero { grid-template-columns: minmax(0, 1fr); padding-block: .5rem 1.75rem; gap: 1.5rem; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding-block: .25rem 1rem; gap: 1.5rem; }
   .lede { font-size: 1rem; margin-top: .9rem; }
-  .feature-name { min-height: 4.5rem; }
+  .feature .stage { margin-right: 1rem; aspect-ratio: 16 / 10; }
+  .fan { --turn: 1.5deg; }
 }
 
 /* ---- Search and filters ------------------------------------------------------------ */
-.toolbar {
-  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: .75rem 1.5rem; padding-block: .75rem;
-  background: var(--bg); box-shadow: 0 0 0 100vmax var(--bg), 0 1px 0 100vmax var(--line); clip-path: inset(0 -100vmax -1px);
-}
-.search { flex: 1 1 16rem; max-width: 26rem; }
+.toolbar { display: flex; align-items: center; gap: .75rem 1.5rem; padding-block: .75rem; }
+.search { flex: 1 1 16rem; max-width: 28rem; }
 .search input {
-  width: 100%; min-height: 2.75rem; padding: .5rem .9rem; border-radius: 6px; border: 1px solid var(--edge);
+  width: 100%; min-height: 2.75rem; padding: .5rem 1.2rem; border-radius: 2rem; border: 1px solid transparent;
   background: var(--panel); color: var(--ink); font: inherit;
 }
 .search input::placeholder { color: var(--muted); opacity: 1; }
 .filters { display: flex; gap: 1.25rem; min-height: 2.5rem; margin-left: auto; }
 .chips { display: flex; gap: .4rem; }
-.chip { padding-inline: .75rem; }
-.chip::after { content: attr(data-count); margin-left: .5em; min-width: 1.6em; text-align: right; color: var(--muted); font-size: .85em; font-variant-numeric: tabular-nums; }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.chip[aria-pressed="true"]::after { color: inherit; }
-.chip.none:not([aria-pressed="true"]) { color: var(--muted); border-style: dashed; }
+.chip::after { content: attr(data-count); margin-left: .5em; min-width: 1.6em; text-align: right; font-size: .85em; font-variant-numeric: tabular-nums; }
+.band .chip[aria-pressed="true"] { background: var(--on-band); color: #8c0050; border-color: var(--on-band); font-weight: 600; }
+.chip.none:not([aria-pressed="true"]) { border-style: dashed; }
 @media (max-width: 1240px) {
   .toolbar { flex-direction: column; align-items: stretch; }
   .search { flex: none; max-width: none; }
@@ -137,7 +158,7 @@ h1, h2 { font-family: var(--display); }
   .filters { margin: 0 calc(var(--gutter) * -1); padding: 4px var(--gutter); overflow-x: auto; scrollbar-width: none; min-height: calc(2.5rem + 8px); }
 }
 
-.results { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block: 1rem .75rem; }
+.results { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block: 1.25rem .75rem; }
 .count { margin: 0 auto 0 0; min-height: 1.5em; font-weight: 600; font-variant-numeric: tabular-nums; }
 .sort { color: var(--muted); font-size: .9rem; display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
 .toggle { background: none; border-color: transparent; padding-inline: .25rem; }

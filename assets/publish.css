@@ -55,3 +55,6 @@
   .previews, .pair { grid-template-columns: minmax(0, 1fr); }
   .pair { gap: 0; }
 }
+
+/* Stands in for step 2 until a file is chosen. */
+#review:not([hidden]) + #review-later { display: none; }

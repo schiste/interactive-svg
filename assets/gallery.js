@@ -237,6 +237,8 @@ function startFeature(files) {
   showFeature(Number(pick) % feature.files.length || 0);
   $('feature-next').addEventListener('click', () => {
     showFeature((feature.index + 1) % feature.files.length);
+    // The next sheet swings in from the fan behind.
+    if (!reducedMotion) $('feature-stage').animate([{ transform: 'rotate(2.2deg)', transformOrigin: '100% 100%' }, { transform: 'none', transformOrigin: '100% 100%' }], { duration: 260, easing: 'ease-out' });
     syncFeature();
   });
   $('feature-play').addEventListener('click', playFeature);
@@ -322,6 +324,12 @@ function render() {
   showEmpty(shown, found.length);
   if (!settling) wakeVisible();
 }
+
+// Lets the title band scroll away until only its search bar is left (see .band in app.css).
+const band = $('band');
+new ResizeObserver(() => {
+  band.style.setProperty('--stick', `${$('toolbar').offsetHeight - band.offsetHeight}px`);
+}).observe(band);
 
 // Brings the start of the results just under the search bar, unless they already show.
 function showResults(behavior = reducedMotion ? 'instant' : 'smooth') {
@@ -420,8 +428,9 @@ function startFilters() {
   const pickKind = (k) => { kind = kind === k ? '' : k; };
   chips.replaceChildren(...catalog.categories.map((c, i) =>
     chip(i ? c : 'All', i ? c : 'All', (v) => { collection = v; })));
-  kinds.replaceChildren(chip('Scripted', 'script', pickKind), chip('Animated', 'smil', pickKind), chip('Hover', 'css', pickKind));
-  kinds.hidden = !catalog.files.some((f) => f.kind); // unknown when read from the live API
+  // Only the kinds that exist: none are known when the list comes from the live API.
+  kinds.replaceChildren(...[['Scripted', 'script'], ['Animated', 'smil'], ['Hover', 'css']]
+    .filter(([, k]) => catalog.files.some((f) => f.kind === k)).map(([label, k]) => chip(label, k, pickKind)));
   search.addEventListener('input', onType);
   search.addEventListener('change', () => { saveUrl(typing ? 'replace' : 'push'); typing = false; });
   sort.addEventListener('change', () => { render(); saveUrl('push'); showResults(); });
