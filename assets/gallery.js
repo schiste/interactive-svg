@@ -32,9 +32,13 @@ const PREF_KEY = 'isvg:autoplay';
 const live = new Map(); // card -> handle
 const onScreen = new Set(); // cards currently in view, live or not
 
+// Storage throws when the browser blocks it. The gallery works without it.
+function recall(storage, key) { try { return window[storage].getItem(key); } catch { return null; } }
+function remember(storage, key, value) { try { window[storage].setItem(key, value); } catch { /* blocked or full */ } }
+
 // Autoplay follows the reduced-motion setting until the visitor flips the toggle.
 let autoplay = (() => {
-  const saved = localStorage.getItem(PREF_KEY);
+  const saved = recall('localStorage', PREF_KEY);
   return saved === null ? !reducedMotion : saved === 'on';
 })();
 
@@ -64,7 +68,7 @@ function syncToggle() { toggle.setAttribute('aria-pressed', String(autoplay)); }
 syncToggle();
 toggle.addEventListener('click', () => {
   autoplay = !autoplay;
-  localStorage.setItem(PREF_KEY, autoplay ? 'on' : 'off');
+  remember('localStorage', PREF_KEY, autoplay ? 'on' : 'off');
   syncToggle();
   for (const card of grid.children) if (card.file && !live.has(card)) setState(card, 'still');
   if (autoplay) wakeVisible();
@@ -92,7 +96,7 @@ async function goLive(card, file) {
   live.set(card, slot);
   setState(card, 'starting');
   try {
-    const handle = await liveFrame(file.url, { interactive: false, title: file.name });
+    const handle = await liveFrame(file.url, { interactive: false, demo: !reducedMotion, title: file.name });
     if (live.get(card) !== slot) return handle.dispose(); // left the screen while loading
     if (handle.stored && !handle.stored.running) {
       file.still = true;
@@ -185,7 +189,7 @@ async function playFeature() {
   const current = () => feature.wanted && feature.files[feature.index] === file;
   $('feature-play').hidden = true;
   try {
-    const handle = await liveFrame(file.url, { title: `${file.name}, running` });
+    const handle = await liveFrame(file.url, { demo: !reducedMotion, title: `${file.name}, running` });
     if (!current() || feature.handle) return handle.dispose();
     feature.handle = handle;
     handle.frame.addEventListener('load', () => {
@@ -222,17 +226,15 @@ function showFeature(index) {
   $('feature-title').textContent = file.name;
   $('feature-title').href = viewUrl(file);
   setCredit($('feature-credit'), file);
-  try {
-    localStorage.setItem(FEATURE_KEY, String(index));
-    sessionStorage.setItem(FEATURE_KEY, String(index)); // Back and reload keep this visit's drawing
-  } catch { /* storage unavailable */ }
+  remember('localStorage', FEATURE_KEY, String(index));
+  remember('sessionStorage', FEATURE_KEY, String(index)); // Back and reload keep this visit's drawing
 }
 
 function startFeature(files) {
   feature.files = FEATURED.map((n) => files.find((f) => f.name === n)).filter(Boolean);
   if (!feature.files.length) return void ($('feature').hidden = true);
-  const kept = sessionStorage.getItem(FEATURE_KEY);
-  const last = localStorage.getItem(FEATURE_KEY);
+  const kept = recall('sessionStorage', FEATURE_KEY);
+  const last = recall('localStorage', FEATURE_KEY);
   const pick = kept ?? (last === null ? Math.floor(Math.random() * feature.files.length) : Number(last) + 1);
   showFeature(Number(pick) % feature.files.length || 0);
   $('feature-next').addEventListener('click', () => {
@@ -241,7 +243,7 @@ function startFeature(files) {
     if (!reducedMotion) $('feature-stage').animate([{ transform: 'rotate(2.2deg)', transformOrigin: '100% 100%' }, { transform: 'none', transformOrigin: '100% 100%' }], { duration: 260, easing: 'ease-out' });
     syncFeature();
   });
-  $('feature-play').addEventListener('click', playFeature);
+  $('feature-play').addEventListener('click', () => { $('feature-next').focus(); playFeature(); }); // Play is about to hide
   new IntersectionObserver(([e]) => {
     feature.seen = e.isIntersecting;
     if (autoplay || !feature.seen) syncFeature();
@@ -401,7 +403,7 @@ function saveUrl(how) {
 
 // The detail page's "All drawings" link returns to this search.
 function rememberGallery() {
-  try { sessionStorage.setItem('isvg:gallery', location.search); } catch { /* unavailable */ }
+  remember('sessionStorage', 'isvg:gallery', location.search);
 }
 
 // One history entry per search, not one per letter.

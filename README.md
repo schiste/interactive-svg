@@ -4,7 +4,7 @@ A live gallery of [Category:Interactive SVG](https://commons.wikimedia.org/wiki/
 on Wikimedia Commons, for the Toolforge tool `interactive-svg`
 (<https://interactive-svg.toolforge.org/>).
 
-It is a static site: no server code. The browser reads `catalog.json` (built hourly on Toolforge
+The gallery is static; a small PHP API (`api/`) serves only the publish page. The browser reads `catalog.json` (built hourly on Toolforge
 by `tools/build_catalog.py`, falling back to the live Commons API if it is missing) and fetches
 each SVG from `upload.wikimedia.org`. The catalogue holds only what the cards need, about 11 KB
 gzipped: URLs are rebuilt from each file's hash directory and encoded name, and descriptions live
@@ -133,8 +133,8 @@ toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" --command 
 
 To update the site later: `git -C ~/www/static pull --ff-only`. Static files need no restart.
 tools-static sends no Cache-Control, so browsers keep old assets for a while. The pages therefore
-load them through `v3/`, a symlink to this folder. When a deploy changes assets that pages need,
-rename the link (`git mv v3 v4`) and update the three HTML files, so that nobody mixes versions.
+load them through `v4/`, a symlink to this folder. When a deploy changes assets that pages need,
+rename the link (`git mv v4 v5`) and update the three HTML files, so that nobody mixes versions.
 
 ## Licence
 

@@ -110,6 +110,18 @@ function sandbox(title, source) {
   return frame;
 }
 
+// Chrome refuses data: documents over 2 MB. A larger one runs from a blob: URL made inside the
+// sandbox, whose origin is opaque, so the address is useless outside it.
+const MAX_DATA_URL = 2_000_000;
+async function documentFrame(title, svg) {
+  const url = await dataUrl(svg);
+  if (url.length < MAX_DATA_URL) return sandbox(title, { src: url });
+  const code = `const f = document.body.appendChild(document.createElement('iframe'));
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+    f.src = URL.createObjectURL(new Blob([${JSON.stringify(svg).replace(/</g, '\\u003c')}], { type: 'image/svg+xml' }));`;
+  return sandbox(title, { srcdoc: `<!DOCTYPE html><body><script>${code}</script>` });
+}
+
 // As in live.js: a drawing with a fixed size scales to its frame.
 function fitted(svgText) {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
@@ -124,7 +136,7 @@ function fitted(svgText) {
 }
 
 async function rebuilt(svg, title) {
-  if (!await readBehaviour(svg)) return sandbox(title, { src: await dataUrl(fitted(svg)) }); // no script to rebuild
+  if (!await readBehaviour(svg)) return documentFrame(title, fitted(svg)); // no script to rebuild
   const frame = sandbox(title, {});
   loadWhenLaidOut(frame, buildDocument(svg, { fit: true })); // code may measure the drawing
   return frame;
@@ -133,7 +145,7 @@ async function rebuilt(svg, title) {
 // A file that already has a behaviour block runs from it; any other runs as the document it is.
 async function original(text, title) {
   const stored = await readBehaviour(text).catch(() => null);
-  return stored ? rebuilt(text, title) : sandbox(title, { src: await dataUrl(fitted(text)) });
+  return stored ? rebuilt(text, title) : documentFrame(title, fitted(text));
 }
 
 async function fill(id, make) {
@@ -208,7 +220,8 @@ async function api(path, options = {}) {
   if (response.status === 401) {
     session = { ...session, user: null, csrf: null };
     dropStash();
-    showSession();
+    showSession(); // hides the form and the messages in it
+    say('signin-message', data.error || 'Your sign-in has expired. Sign in again.', true);
   }
   return data;
 }
@@ -366,7 +379,11 @@ $('filename').addEventListener('input', dropStash);
 $('license').addEventListener('change', showConfirm);
 $('form').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (file?.svg) busy(check);
+  if (file?.svg) busy(check).then(() => {
+    // Disabling the form dropped the focus. Failures are announced by #check-result.
+    if (session.user) $(stash ? 'confirm' : 'check').focus();
+    else $('signin').focus();
+  });
 });
 $('publish').addEventListener('click', () => busy(publish));
 $('signin').addEventListener('click', (e) => {

@@ -235,6 +235,12 @@ try {
   r = await live('Self', {}, { wait: 1200 });
   check('autoplay="self" gets no tour', r.stored.running && r.demo.length === 0, r);
 
+  const first = await evaluate(`(async () => {
+    const { buildDocument } = await import('/assets/behaviour.js');
+    const html = buildDocument('<svg xmlns="http://www.w3.org/2000/svg"><style id="mine">a{}</style><metadata data-isvg-version="1" data-isvg-sha256="${'0'.repeat(64)}">x</metadata></svg>');
+    return new DOMParser().parseFromString(html, 'text/html').querySelector('style').id; })()`).catch((e) => e.message);
+  check('the first style sheet is the drawing\'s own', first === 'mine', first);
+
   // Files without a block.
   const extra = () => log.filter((q) => q === '/approved.json' || q.endsWith('behaviour.js'));
   r = await live('Ordinary script', {}, { wait: 1200 });
@@ -303,6 +309,25 @@ try {
   await evaluate("for (const c of document.querySelectorAll('.card')) c.dispatchEvent(new PointerEvent('pointerenter'))");
   await sleep(500);
   check('gallery: hovering does not run it either', await evaluate("!document.querySelector('.card[href*=Unapproved] .live-frame')"), log);
+  check('gallery: the title band shrinks to its search row', await evaluate(`(async () => {
+    document.querySelector('main').style.minHeight = '3000px'; scrollTo(0, 1200); await new Promise((r) => setTimeout(r, 300));
+    const bar = document.getElementById('toolbar').getBoundingClientRect(), band = document.getElementById('band').getBoundingClientRect();
+    return Math.abs(bar.top) < 1 && Math.abs(band.bottom - bar.bottom) < 1; })()`));
+
+  // Emulated reduced motion: a card the reader starts must not play the tour by itself.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await open('/');
+  await evaluate("document.querySelector('.card[href*=Spin]').dispatchEvent(new PointerEvent('pointerenter'))");
+  await sleep(1500);
+  const calm = await evaluate("({ frame: !!document.querySelector('.card[href*=Spin] iframe'), tours: __msgs.filter((m) => m.isvgDemo === 'playing').length })");
+  check('gallery: reduced motion gets no tour', calm.frame && calm.tours === 0, calm);
+  await send('Emulation.setEmulatedMedia', { features: [] });
+
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: "if (window === top) for (const s of ['localStorage', 'sessionStorage']) Object.defineProperty(window, s, { get() { throw new DOMException('blocked', 'SecurityError'); } });" });
+  await open('/');
+  check('gallery: loads with browser storage blocked', await evaluate("document.querySelectorAll('.card').length") > 0);
+  await open('/view.html?file=Self');
+  check('detail page: loads with browser storage blocked', await evaluate("document.getElementById('stage').classList.contains('is-live')"));
 } catch (err) {
   check('the run completed', false, err.stack);
 } finally {

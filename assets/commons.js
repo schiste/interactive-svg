@@ -14,7 +14,9 @@ async function api(params) {
   // Wikimedia asks browser clients to identify themselves with Api-User-Agent.
   const res = await fetch(url, { headers: { 'Api-User-Agent': 'interactive-svg (https://interactive-svg.toolforge.org/)' } });
   if (!res.ok) throw new Error(`Commons API ${res.status}`);
-  return res.json();
+  const data = await res.json();
+  if (data.error) throw new Error(`Commons API: ${data.error.info}`); // sent with status 200
+  return data;
 }
 
 // Follows the API's `continue` protocol until every page is collected.
@@ -40,6 +42,8 @@ async function subcategories(category) {
 function plain(html) {
   if (!html) return '';
   const doc = new DOMParser().parseFromString(String(html), 'text/html');
+  // Tags that separate words on the page. Same list in tools/build_catalog.py.
+  for (const e of doc.querySelectorAll('br, p, div, li, ul, ol, dl, dt, dd, table, tr, td, th, hr')) { e.before(' '); e.after(' '); }
   return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
 }
 

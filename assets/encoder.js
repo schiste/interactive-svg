@@ -51,7 +51,8 @@ export async function encode(svgText) {
     return done();
   }
 
-  const code = `\n${assemble(scripts, handlers, report)}\n`;
+  // A raw carriage return (from &#13;) would read back from the file as a line feed.
+  const code = `\n${assemble(scripts, handlers, report)}\n`.replace(/\r\n?/g, '\n');
   checkSyntax(code, 'syntax-combined', 'The scripts do not work once joined', report);
   const bytes = new TextEncoder().encode(code).length;
   if (bytes > MAX_CODE_BYTES) {
@@ -318,6 +319,7 @@ function endsStatement(code) {
 }
 
 function joinWarnings(scripts, report) {
+  if (scripts.length > 1) report.warnings.push({ code: 'joined', message: `The drawing has ${scripts.length} scripts, now joined into one. If one of them fails, those after it no longer run.` });
   if (scripts.some((s) => /^.use strict.$/.test(significant(scanJs(s.code))[0]?.text ?? ''))) {
     report.warnings.push({ code: 'strict', message: 'A script starts with "use strict". Joined with other code, that applies to all of it or to none; check that everything still works.' });
   }

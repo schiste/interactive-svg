@@ -43,6 +43,9 @@ writeFileSync(HOSTILE, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9
   })();
 ]]></script></svg>`);
 
+const LARGE = join(tmp, 'large.svg');
+writeFileSync(LARGE, readFileSync(HOSTILE, 'utf8').replace('parent.postMessage(', 'top.postMessage(').replace('<rect', `<!--${'x'.repeat(2.5e6)}--><rect`));
+
 await new Promise((r) => { server.listen(8821, '127.0.0.1', r); });
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=8822', `--user-data-dir=${join(tmp, 'profile')}`,
   '--no-first-run', '--window-size=1280,900', 'about:blank'], { stdio: 'ignore' });
@@ -202,6 +205,20 @@ try {
     equal(state.user, 'Ada Example', 'still signed in');
   });
 
+  await test('a file too large for a data: URL still previews, isolated', async () => {
+    state.user = 'Ada Example';
+    await open();
+    state.requests.length = 0;
+    await choose(LARGE);
+    await until("[...document.querySelectorAll('#original iframe')].length === 1");
+    equal(await js("document.querySelector('#original iframe').hasAttribute('srcdoc')"), true, 'route');
+    await until("document.getElementById('review').hidden === false && __ran.length >= 1", 'a preview to report');
+    await sleep(800);
+    equal(await js("[__ran.length, __ran.flatMap((r) => r.leaks), __ran.every((r) => r.origin === 'null')]"), [2, [], true], 'both ran, isolated');
+    equal(state.requests.filter((r) => r.cookie), [], 'requests with the cookie');
+    equal(state.user, 'Ada Example', 'still signed in');
+  });
+
   await test('api/ sends no CORS headers and every POST checks X-CSRF', async () => {
     const api = fileURLToPath(new URL('../../api/', import.meta.url));
     const files = readdirSync(api, { recursive: true }).filter((f) => f.endsWith('.php'));
@@ -274,6 +291,7 @@ try {
     equal(state.calls.map((c) => [c.name, c.csrf]), [['stash', 'csrf-1']], 'calls after the check');
     has(state.calls[0].body, 'filename="drawing.svg"');
     has(state.calls[0].body, 'moon_phases.svg');
+    await until("document.activeElement.id === 'confirm'", 'the focus to move to the confirmation');
     has(await text('confirm'), 'public and permanent');
     has(await text('confirm'), 'Moon phases.svg');
     has(await text('confirm'), 'CC BY-SA 4.0');
@@ -337,6 +355,8 @@ try {
     state.user = null;
     await click('check');
     await until("document.getElementById('signed-out').checkVisibility()");
+    equal([await visible('signin-message'), await text('signin-message')], [true, 'Sign in first.'], 'reason');
+    await until("document.activeElement.id === 'signin'", 'the focus to move to the sign-in button');
   });
 } finally {
   ws?.close();

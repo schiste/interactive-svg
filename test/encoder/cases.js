@@ -251,9 +251,14 @@ var d = document; d.documentElement.id; log(\`\${document.documentElement.nodeNa
     equal(await warned('var top = 1, b = { parent: 2 }; b.top = b.parent; g.createElementNS("http://www.w3.org/2000/svg", "g") // eval(x)\n; "alert(1)"'), []);
   });
 
+  await test('a carriage return in a handler survives the round trip', async () => {
+    const r = await good(svg('<g onclick="a=1;&#13;&#10;b=2"/>'));
+    assert(!r.svg.includes('\r') && r.svg.includes('b=2'), r.svg);
+  });
+
   await test('warnings when joining changes meaning', async () => {
     const r = await good(svg('<g id="a" onclick="f()"/><script>"use strict"; function f() {}</script><script>function f() {} a.onclick = f; a.cloneNode()</script>'));
-    for (const key of ['strict', 'function-twice', 'handler-replaced', 'clone']) assert(codes(r.warnings).includes(key), `${key} missing: ${codes(r.warnings)}`);
+    for (const key of ['joined', 'strict', 'function-twice', 'handler-replaced', 'clone']) assert(codes(r.warnings).includes(key), `${key} missing: ${codes(r.warnings)}`);
   });
 
   await test('autoplay: self only when the code animates unprompted', async () => {

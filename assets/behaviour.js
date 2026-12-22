@@ -173,8 +173,9 @@ export function buildDocument(svgText, { fit = true, demoSource = '' } = {}) {
   // A standalone SVG without a size fills its frame; an inline one would not.
   for (const side of ['width', 'height']) if (!root.hasAttribute(side)) root.setAttribute(side, '100%');
   return `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta charset="utf-8">`
-    + '<style>html,body{margin:0;height:100%}body>svg{display:block}</style></head><body>'
-    + `${markup(root, false)}<script>(${runtime})()</script>${scriptFor(block.code)}`
+    + '</head><body>'
+    // After the drawing, so that styleSheets[0] is still the drawing's own.
+    + `${markup(root, false)}<style>html,body{margin:0;height:100%}body>svg{display:block}</style><script>(${runtime})()</script>${scriptFor(block.code)}`
     + `${demoSource && block.autoplay !== 'self' ? scriptFor(demoSource) : ''}</body></html>`;
 }
 

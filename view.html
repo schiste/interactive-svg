@@ -11,7 +11,7 @@
     // Deployed, static files come from Toolforge's nginx static host, which answered in
     // 0.43-0.52 s where the tool's web service took 1.0-1.8 s (2026-12-15). Locally, from here.
     (function (entry) {
-      var base = location.hostname === 'interactive-svg.toolforge.org' ? 'https://tools-static.wmflabs.org/interactive-svg/v3/' : '';
+      var base = location.hostname === 'interactive-svg.toolforge.org' ? 'https://tools-static.wmflabs.org/interactive-svg/v4/' : '';
       var a = base + 'assets/';
       document.write(
         '<link rel="stylesheet" href="' + a + 'app.css">' +

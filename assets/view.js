@@ -111,7 +111,7 @@ function describe(file, files) {
 
 function controls(file) {
   $('restart').addEventListener('click', () => mount(file));
-  $('run').addEventListener('click', () => { runCode = true; mount(file); });
+  $('run').addEventListener('click', () => { runCode = true; $('restart').focus(); mount(file); });
   $('fit').addEventListener('click', (e) => {
     fit = !fit;
     e.currentTarget.textContent = fit ? 'Actual size' : 'Fit to stage';

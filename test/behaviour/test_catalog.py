@@ -1,7 +1,9 @@
 """python3 test/behaviour/test_catalog.py: the catalogue's detection of stored code. No network."""
 
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.dont_write_bytecode = True
@@ -25,6 +27,28 @@ def describe(text, cache):
 
 
 class Catalog(unittest.TestCase):
+    def test_api_error_is_not_an_empty_answer(self):
+        real, bc.get = bc.get, lambda *a: b'{"error":{"code":"internal_api_error","info":"x"}}'
+        try:
+            with self.assertRaises(RuntimeError):
+                list(bc.api_all({}))
+        finally:
+            bc.get = real
+
+    def test_shrunk_catalogue_is_not_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.json")
+            bc.refuse_shrunk(path, 0, False)  # nothing published yet
+            with open(path, "w") as f:
+                json.dump({"files": [0] * 10}, f)
+            bc.refuse_shrunk(path, 8, False)
+            bc.refuse_shrunk(path, 7, True)
+            with self.assertRaises(SystemExit):
+                bc.refuse_shrunk(path, 7, False)
+
+    def test_line_breaks_separate_words(self):
+        self.assertEqual(bc.plain("Original by A<br>derivative by <b>B</b>.<p>C</p>D"), "Original by A derivative by B. C D")
+
     def test_block(self):
         cache = {}
         f, fetched = describe(BLOCK, cache)
