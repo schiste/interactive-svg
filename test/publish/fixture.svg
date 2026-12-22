@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150">
+  <rect id="bg" width="200" height="150" fill="#dfe8f2"/>
+  <circle id="moon" cx="100" cy="75" r="45" fill="#c0392b"/>
+  <text x="100" y="140" text-anchor="middle" font-size="12">Moon</text>
+  <script><![CDATA[
+    document.getElementById('moon').setAttribute('fill', '#2e8b57');
+    var isolated = true;
+    try { isolated = !parent.document; } catch (e) {}
+    parent.postMessage({ ran: true, isolated: isolated, html: document.documentElement.localName === 'html' }, '*');
+  ]]></script>
+</svg>

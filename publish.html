@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Publish an interactive SVG · Interactive SVG</title>
+  <meta name="description" content="Prepare a scripted SVG for Wikimedia Commons, check it, and publish it from your own account.">
+  <!-- "frame-src data:" also stops code in a preview from navigating its frame elsewhere. No
+       script-src: the previews inherit this policy and need inline scripts. -->
+  <meta http-equiv="Content-Security-Policy" content="frame-src data:; object-src 'none'; base-uri 'none'">
+  <!-- Unlike the gallery, this page acts on the author's account, so everything it runs comes
+       from its own origin, never from tools-static. -->
+  <link rel="stylesheet" href="assets/app.css">
+  <link rel="stylesheet" href="assets/publish.css">
+  <script type="module" src="assets/publish.js"></script>
+</head>
+<body>
+  <header class="site"><a class="brand" href="./">← Interactive SVG</a></header>
+
+  <main class="publisher">
+    <h1>Publish an interactive SVG</h1>
+    <p class="lede">Wikimedia Commons refuses SVG files that contain scripts. This page moves your code into a
+      plain-text block that Commons stores but never runs. This site reads the block and runs it in a sandbox.</p>
+
+    <section aria-labelledby="choose-title">
+      <h2 id="choose-title">1. Choose your file</h2>
+      <label id="drop" class="drop">
+        <input id="file" type="file" accept=".svg,image/svg+xml" class="sr-only">
+        <span class="button">Choose an SVG file</span>
+        <span>or drop it here. Nothing leaves your computer yet.</span>
+      </label>
+      <details id="paste">
+        <summary>Paste the source instead</summary>
+        <label class="field"><span>SVG source</span><textarea id="source" rows="8" spellcheck="false"></textarea></label>
+        <button id="use-source" type="button" class="button">Use this source</button>
+      </details>
+      <p id="file-status" role="status"></p>
+    </section>
+
+    <section id="review" aria-labelledby="review-title" hidden>
+      <h2 id="review-title">2. Compare and download</h2>
+      <div id="previews" class="previews">
+        <figure><div id="original" class="stage"></div>
+          <figcaption><strong>Original</strong> <span>Your file, running as it is.</span></figcaption></figure>
+        <figure><div id="rebuilt" class="stage"></div>
+          <figcaption><strong>Rebuilt from the cleaned file</strong> <span>What readers get on this site. It should behave like the original.</span></figcaption></figure>
+        <figure><div id="still" class="stage"></div>
+          <figcaption><strong>How Commons shows it</strong> <span>The drawing without its code.</span></figcaption></figure>
+      </div>
+      <div id="report" class="report"></div>
+      <div id="download-box">
+        <p class="links">
+          <a id="download" class="button primary">Download cleaned SVG</a>
+          <a class="button" href="https://commons.wikimedia.org/wiki/Special:UploadWizard" rel="noopener">Open Commons’ upload page</a>
+        </p>
+        <p class="note">You can upload the cleaned file on Commons yourself, without signing in here. Add it to
+          <a href="https://commons.wikimedia.org/wiki/Category:Interactive_SVG">Category:Interactive SVG</a> so that this gallery finds it.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="publish-title">
+      <h2 id="publish-title">3. Publish from your account</h2>
+      <p id="signin-message" role="status"></p>
+      <p id="unavailable" hidden>Signing in is not available on this site yet. You can still prepare your file above,
+        download it, and upload it on Commons yourself.</p>
+      <div id="signed-out" hidden>
+        <p>Sign in with your Wikimedia account to publish the cleaned file directly. The file will be yours: your account uploads it.</p>
+        <p class="links"><a id="signin" class="button primary" href="api/login.php">Sign in with Wikimedia</a></p>
+      </div>
+
+      <div id="signed-in" hidden>
+        <p>Signed in as <strong id="user"></strong>. <button id="signout" type="button" class="linkish">Sign out</button></p>
+        <form id="form">
+          <fieldset id="fields">
+            <label class="field"><span>File name</span>
+              <input id="filename" required maxlength="200" autocomplete="off" aria-describedby="filename-help"></label>
+            <p id="filename-help" class="hint">Say what the drawing shows, for example “Phases of the Moon, interactive.svg”.</p>
+            <label class="field"><span>Description</span>
+              <textarea id="description" rows="4" required maxlength="4000"></textarea></label>
+            <div class="pair">
+              <label class="field"><span>Date created</span><input id="date" type="date" required></label>
+              <label class="field"><span>Licence</span>
+                <select id="license">
+                  <option value="cc-by-sa-4.0">CC BY-SA 4.0: credit, share alike</option>
+                  <option value="cc-by-4.0">CC BY 4.0: credit</option>
+                  <option value="cc0">CC0: no conditions</option>
+                </select></label>
+            </div>
+            <label class="field"><span>More categories</span>
+              <textarea id="categories" rows="2" aria-describedby="categories-help"></textarea></label>
+            <p id="categories-help" class="hint">One per line. Category:Interactive SVG is always added.</p>
+            <label class="check"><input id="own" type="checkbox" required>
+              <span>I made this drawing and its code myself, and I release both under this licence.</span></label>
+            <p class="hint">This page is only for your own work. For anything else, use Commons’ upload page.</p>
+            <button id="check" type="submit" class="button">Check with Commons</button>
+            <p id="check-hint" class="hint">Sends the file to Commons for its automatic checks. This does not publish it.</p>
+          </fieldset>
+        </form>
+        <div id="check-result" role="status"></div>
+        <div id="confirm" class="confirm" hidden>
+          <p>Commons accepted the file for upload. <strong>Publishing is public and permanent.</strong></p>
+          <p><strong id="confirm-name"></strong> will appear on Wikimedia Commons under your account, <span id="confirm-user"></span>,
+            licensed <span id="confirm-license"></span>. Anyone may reuse it, you cannot withdraw the licence, and you cannot delete the file yourself.</p>
+          <button id="publish" type="button" class="button primary">Publish on Commons</button>
+        </div>
+        <div id="publish-result" role="status"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot"><a href="https://github.com/schiste/interactive-svg">Source code on GitHub</a></footer>
+</body>
+</html>

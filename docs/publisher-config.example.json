@@ -1,0 +1,5 @@
+{
+  "client_id": "REPLACE_WITH_CLIENT_APPLICATION_KEY",
+  "client_secret": "REPLACE_WITH_CLIENT_APPLICATION_SECRET",
+  "api_url": "https://test.wikipedia.org/w/api.php"
+}

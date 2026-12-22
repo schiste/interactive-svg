@@ -5,3 +5,7 @@ details.json
 
 # third-party files fetched by the encoder tests
 test/encoder/cache/
+
+# secrets and sessions belong outside the checkout; never commit a copy
+publisher-config.json
+publisher-sessions/
