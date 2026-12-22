@@ -24,16 +24,21 @@ Do not continue if anything fails. The code was written without PHP at hand.
 
 ## 2. Keep internals from being served
 
-Nothing in the checkout is secret, and the config and sessions live outside it. As a second line of
-defence, add this to `/data/project/interactive-svg/.lighttpd.conf` (create the file if needed):
+Nothing in the checkout is secret, and the config and sessions live outside it. The live site has
+had this file since 2026-12-22. For a new install, put this in `/data/project/interactive-svg/.lighttpd.conf` (create the file if needed):
 
 ```
-$HTTP["url"] =~ "^/(\.|api/\.|api/lib/|test/api/)" {
+$HTTP["url"] =~ "^/(v[0-9]+/)*(\.|api/\.|api/lib/|test/api/)" {
   url.access-deny = ( "" )
 }
+# Toolforge's proxy answers 503 when it reuses a connection this server is just closing.
+server.max-keep-alive-requests = 0
 ```
 
-Then `toolforge webservice php8.2 restart`, and check that the site works and that
+The `v[0-9]+/` part covers the versioned asset link, which would otherwise expose the same files.
+The last setting took 503 answers from 3 in 60 requests to 0 in 300 on 2026-12-22.
+
+Then `toolforge webservice php8.2 restart`, wait for the old pod to stop, and check that the site works and that
 `https://interactive-svg.toolforge.org/.git/config` answers 403.
 
 ## 3. Register the OAuth 2 client
