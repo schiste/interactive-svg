@@ -129,12 +129,6 @@ toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" --command 
 ```
 
 To update the site later: `git -C ~/www/static pull --ff-only`. Static files need no restart.
-tools-static sends no Cache-Control, so browsers may keep an unchanged-looking asset for a
-while after a deploy (heuristic caching); the catalogue's version check falls back to the API
-if old code meets a new format.
-
-## Licence
-
-The code is under the Apache License 2.0 (see `LICENSE`). The drawings are not part of this
-repository: each SVG belongs to its authors and keeps its own licence on Commons, which the
-detail page shows.
+tools-static sends no Cache-Control, so browsers keep old assets for a while. The pages therefore
+load them through `v2/`, a symlink to this folder. When a deploy changes assets that pages need,
+rename the link (`git mv v2 v3`) and update the three HTML files, so that nobody mixes versions.
