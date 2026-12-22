@@ -271,6 +271,15 @@ test('harmless instructions pass, and one element cannot have endless attributes
         refuses(422, fn () => SvgCheck::check($before . $defaults . svg('<g/>')));
         same(true, hrtime(true) - $start < 3e9, 'declared attributes are refused within 3 s');
     }
+    foreach (['<?xml version="1.0" encoding="UTF-7"?>', "<?xml version='1.0'\nencoding = 'utf-7' ?>", '<?xml encoding="UTF-7" version="1.0"?>', "\xEF\xBB\xBF<?xml version=\"1.0\" encoding=\"UTF-7\"?>"] as $declaration) {
+        $hidden = str_replace(['<!', '[', '"'], ['+ADwAIQ-', '+AFs-', '+ACI-'], $defaults);
+        $start = hrtime(true);
+        refuses(422, fn () => SvgCheck::check($declaration . $hidden . svg('<g/>')));
+        same(true, hrtime(true) - $start < 1e9, 'another encoding cannot hide them');
+    }
+    foreach (['<?xml version="1.0"?>', "<?xml version='1.0' encoding='utf-8' standalone='no'?>\n"] as $declaration) {
+        same(false, SvgCheck::check($declaration . svg()));
+    }
     same(false, SvgCheck::check(svg('<text>[1]</text>', '<!-- a - b --><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">')));
     foreach (['<g ' . $many(500000) . '/>', str_repeat('<', 9000000), '<g ' . str_repeat('a="', 3000000), str_repeat("<g a='", 1500000), '<g' . str_repeat(' ', 9000000)] as $i => $hostile) {
         $start = hrtime(true);

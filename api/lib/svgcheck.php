@@ -25,6 +25,12 @@ final class SvgCheck
         if (str_contains($svg, "\0") || !mb_check_encoding($svg, 'UTF-8')) {
             throw self::refuse('The file must be encoded in UTF-8.');
         }
+        // libxml2 must read the same characters as the checks below, so no other encoding may be
+        // declared, not even in a declaration too odd for this pattern.
+        if (preg_match('~\A(?:\xEF\xBB\xBF)?+<\?xml\s~i', $svg) !== 0
+            && preg_match('~\A(?:\xEF\xBB\xBF)?+<\?xml\s++version\s*+=\s*+["\'][\d.]++["\'](?:\s++encoding\s*+=\s*+["\']utf-8["\'])?+(?:\s++standalone\s*+=\s*+["\'](?:yes|no)["\'])?+\s*+\?>~i', $svg) !== 1) {
+            throw self::refuse('The file must be encoded in UTF-8.');
+        }
         // Far above any real drawing; keeps the tree's memory and the walk below bounded.
         if (substr_count($svg, '<') > self::MAX_TAGS) {
             throw self::refuse('The file has too many elements.');
