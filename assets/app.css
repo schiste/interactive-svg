@@ -109,6 +109,7 @@ h1, h2 { font-family: var(--display); }
 @media (max-width: 860px) {
   .hero { grid-template-columns: minmax(0, 1fr); padding-block: .5rem 1.75rem; gap: 1.5rem; }
   .lede { font-size: 1rem; margin-top: .9rem; }
+  .feature-name { min-height: 4.5rem; }
 }
 
 /* ---- Search and filters ------------------------------------------------------------ */

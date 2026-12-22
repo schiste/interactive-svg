@@ -13,8 +13,8 @@ export function thumbSrcset(thumb) {
 export function setThumb(img, file, sizes) {
   const srcset = thumbSrcset(file.thumb);
   if (srcset) {
-    img.srcset = srcset;
     img.sizes = sizes;
+    img.srcset = srcset;
   }
   img.src = file.thumb;
 }
@@ -34,23 +34,26 @@ export function setKind(card, kind) {
   badge.hidden = !badge.textContent;
 }
 
+const template = document.createElement('template'); // cloned: parsing it once per card is slower
+template.innerHTML = `
+  <a class="card">
+    <div class="stage"><img alt="" loading="lazy" decoding="async"></div>
+    <div class="meta">
+      <h3></h3>
+      <p class="sub"></p>
+      <p class="facts"><span class="state"></span><span class="badge" hidden></span></p>
+    </div>
+  </a>`;
+
 let uid = 0;
 
 export function cardElement(file, { eager = false } = {}) {
-  const a = document.createElement('a');
+  const a = document.importNode(template.content, true).firstElementChild;
   const id = `card${uid++}`;
-  a.className = 'card';
   a.href = viewUrl(file);
   a.file = file;
   a.setAttribute('aria-labelledby', `${id}t`);
   a.setAttribute('aria-describedby', `${id}c`);
-  a.innerHTML = `
-    <div class="stage"><img alt="" loading="lazy" decoding="async"></div>
-    <div class="meta">
-      <h3 id="${id}t"></h3>
-      <p class="sub" id="${id}c"></p>
-      <p class="facts"><span class="state"></span><span class="badge" hidden></span></p>
-    </div>`;
   const img = a.querySelector('img');
   if (eager) { // above the fold: don't wait for lazy-load layout, fetch first
     img.loading = 'eager';
@@ -58,9 +61,12 @@ export function cardElement(file, { eager = false } = {}) {
   }
   setThumb(img, file, '(max-width: 600px) 100vw, 330px');
   const title = a.querySelector('h3');
+  title.id = `${id}t`;
   title.textContent = file.name;
   title.title = file.name; // the longest titles are cut after four lines
-  setCredit(a.querySelector('.sub'), file);
+  const credit = a.querySelector('.sub');
+  credit.id = `${id}c`;
+  setCredit(credit, file);
   if (file.kind) setKind(a, file.kind);
   return a;
 }

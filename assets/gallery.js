@@ -127,7 +127,7 @@ const visible = new IntersectionObserver((entries) => {
     }
   }
   if (!settling) wakeVisible();
-}, { rootMargin: '100px', threshold: 0.35 });
+}, { rootMargin: '100px', threshold: 0.25 });
 
 // ---- Cards -----------------------------------------------------------------------------
 function card(file, index) {
@@ -145,11 +145,12 @@ function card(file, index) {
 // these are 3D models that turn as the pointer moves across them.
 const FEATURED = [
   'Csaszar polyhedron 3D model', 'Everest 3D', 'Diamond structure animation',
-  'Rotating brain colored', 'Cassini-Huygens animation', 'ESA Rosetta OSIRIS 67P SHAP2',
+  'Rotating brain colored', 'Cassini-Huygens animation', 'Tensegrity simple 4',
 ];
 const FEATURE_KEY = 'isvg:featured';
 const FEATURE_WAIT_MS = 1500;
 const feature = { files: [], index: 0, handle: null, wanted: false, seen: true, ready: false };
+// `seen` starts true; the observer corrects it, so nothing here forces a layout.
 
 function featureNote(text) { $('feature-note').textContent = text; }
 
@@ -214,7 +215,6 @@ function startFeature(files) {
   const last = localStorage.getItem(FEATURE_KEY);
   const pick = kept ?? (last === null ? Math.floor(Math.random() * feature.files.length) : Number(last) + 1);
   showFeature(Number(pick) % feature.files.length || 0);
-  feature.seen = $('feature-stage').getBoundingClientRect().bottom > 0;
   $('feature-next').addEventListener('click', () => {
     showFeature((feature.index + 1) % feature.files.length);
     syncFeature();
@@ -260,6 +260,19 @@ function matcher(q) {
   };
 }
 
+// The first rows are built at once; the rest follow in small steps after the first paint, so no
+// single task blocks the page. Anything that needs every card builds the remainder right away.
+const FIRST_CARDS = 12;
+const CARDS_PER_STEP = 30;
+let waiting = [];
+function build(n) {
+  if (waiting.length) grid.append(...waiting.splice(0, n).map(({ f, i }) => Object.assign(card(f, i), { index: i })));
+}
+function buildRest() {
+  build(CARDS_PER_STEP);
+  if (waiting.length) setTimeout(buildRest);
+}
+
 // Moving a card in the document reloads its frame, so every card stops first.
 function applySort() {
   if (order === sort.value) return;
@@ -273,15 +286,13 @@ function applySort() {
 
 function render() {
   const matches = matcher(query());
+  if (query() || collection !== 'All' || kind || sort.value !== order) build(Infinity);
   applySort();
   const found = catalog.files.filter(matches);
-  let shown = 0;
+  const shown = found.filter((f) => inCollection(f) && inKind(f)).length;
   for (const c of grid.children) {
-    const f = c.file;
-    const ok = inCollection(f) && inKind(f) && matches(f);
-    c.hidden = !ok;
-    if (ok) shown++;
-    else { onScreen.delete(c); goStill(c); }
+    c.hidden = !(inCollection(c.file) && inKind(c.file) && matches(c.file));
+    if (c.hidden) { onScreen.delete(c); goStill(c); }
   }
   const total = catalog.files.length;
   count.textContent = shown === total ? `${total} drawings` : `${shown} of ${total} drawings`;
@@ -342,6 +353,7 @@ function readUrl() {
   kind = [...kinds.children].some((b) => b.value === p.get('kind')) ? p.get('kind') : '';
   sort.value = Object.hasOwn(SORTS, p.get('sort') || '') ? p.get('sort') : 'title';
   // On narrow screens the chips scroll sideways: show the one that is on.
+  if (!kind && collection === 'All') return;
   const on = [...kinds.children].find((b) => b.value === kind) || [...chips.children].find((b) => b.value === collection);
   const row = on.closest('.filters');
   row.scrollLeft += on.getBoundingClientRect().right - row.getBoundingClientRect().right + 24;
@@ -410,15 +422,18 @@ try {
   startFilters();
   readUrl();
   if (typed && !query()) search.value = typed;
-  const cards = catalog.files.map((f, i) => Object.assign(card(f, i), { index: i }));
+  const arriving = performance.getEntriesByType('navigation')[0]?.type === 'navigate';
   order = 'title';
-  grid.replaceChildren(...cards);
+  waiting = catalog.files.map((f, i) => ({ f, i }));
+  grid.replaceChildren();
+  build(arriving ? FIRST_CARDS : Infinity); // Back and reload need the full height to restore the scroll
   render();
   rememberGallery();
   // A shared search opens on its results; Back and reload keep the browser's own position.
-  if (location.search && performance.getEntriesByType('navigation')[0]?.type === 'navigate') showResults('instant');
+  if (location.search && arriving) showResults('instant');
   startFeature(catalog.files);
   document.body.classList.remove('loading');
+  requestAnimationFrame(() => setTimeout(buildRest));
   // Descriptions only feed search: fetch them once the first screen is painted.
   const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
   idle(() => loadDetails(catalog.files).then(() => { if (query()) render(); }).catch((e) => console.warn(e)));
