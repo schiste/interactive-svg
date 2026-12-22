@@ -23,12 +23,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ALL = FILES.map(([name]) => name);
 
 // ---- Server ----------------------------------------------------------------------------------
-let catalogMode = 'ok'; // or 'down', 'malformed'
+let catalogMode = 'ok'; // or 'down', 'malformed', 'stale', 'recent'
+// A list built some hours ago. Its first file is also one that the Commons API returns.
+function aged(hours) {
+  const c = catalog(ORIGIN);
+  c.files[0] = { ...c.files[0], n: 'Shared map', k: 'css' };
+  return JSON.stringify({ ...c, built: new Date(Date.now() - hours * 3600e3).toISOString() });
+}
 const server = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url, ORIGIN).pathname);
   const send = (type, body, code = 200) => { res.writeHead(code, { 'content-type': type, 'access-control-allow-origin': '*' }); res.end(body); };
   if (path === '/catalog.json') {
     if (catalogMode === 'down') return send('text/plain', 'down', 500);
+    if (catalogMode === 'stale' || catalogMode === 'recent') return send(TYPES['.json'], aged(catalogMode === 'stale' ? 7 : 5));
     return send(TYPES['.json'], catalogMode === 'malformed' ? '{"version":2,"files":[]}' : JSON.stringify(catalog(ORIGIN)));
   }
   if (path === '/details.json') return send(TYPES['.json'], JSON.stringify({ version: 2, descriptions: DESCRIPTIONS }));
@@ -51,6 +58,7 @@ const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--
 
 const leaks = []; // requests for anything but this server and the stubbed API
 const apiCalls = [];
+let apiDown = false;
 const exceptions = [];
 
 async function connect() {
@@ -80,7 +88,7 @@ function intercept(send, { requestId, request }) {
     const params = new URL(request.url).searchParams;
     if (request.method !== 'OPTIONS') apiCalls.push(params);
     const headers = [['access-control-allow-origin', '*'], ['access-control-allow-headers', 'api-user-agent'], ['content-type', 'application/json']];
-    return send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: headers.map(([name, value]) => ({ name, value })),
+    return send('Fetch.fulfillRequest', { requestId, responseCode: apiDown ? 503 : 200, responseHeaders: headers.map(([name, value]) => ({ name, value })),
       body: Buffer.from(JSON.stringify(commonsApi(ORIGIN, params))).toString('base64') });
   }
   leaks.push(request.url);
@@ -425,7 +433,20 @@ try {
       await open('/');
       await expect(`catalog.json ${mode}: the list comes from the Commons API, both pages and the subcategory`, SHOWN, names);
     }
+    catalogMode = 'recent';
+    await open('/');
+    await expect('a list of five hours ago is still used', `${SHOWN}.length`, ALL.length);
+    catalogMode = 'stale';
+    await open('/');
+    await expect('a list of seven hours ago is not: Commons is asked', SHOWN, names);
+    await expect('and the kinds it knew are kept', chipCounts('kinds'), [['Hover', 1]]);
+    apiDown = true;
+    await open('/');
+    await expect('without an answer from Commons, the old list still shows', `${SHOWN}.length`, ALL.length);
+    apiDown = false;
     catalogMode = 'down';
+    await open('/');
+    await expect('API: the list is back', SHOWN, names);
     check('API: anonymous CORS requests, following "continue"', apiCalls.every((p) => p.get('origin') === '*')
       && apiCalls.some((p) => p.get('gcmcontinue') === 'page2'), apiCalls.map(String));
     await expect('API: a file in two categories counts in both', chipCounts('chips'), [['All', 4], ['SVG games', 2]]);
