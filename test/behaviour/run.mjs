@@ -70,7 +70,7 @@ const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--
 
 async function connect() {
   let port;
-  for (let i = 0; i < 100 && !port; i++) {
+  for (let i = 0; i < 600 && !port; i++) {
     try { port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]; } catch { await sleep(100); }
   }
   const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page');

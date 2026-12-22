@@ -53,7 +53,7 @@ const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=8822', 
 let ws;
 const problems = [];
 async function connect() {
-  for (let i = 0; i < 75 && !ws; i++) {
+  for (let i = 0; i < 300 && !ws; i++) {
     await sleep(200);
     try {
       const page = (await (await fetch('http://127.0.0.1:8822/json/list')).json()).find((t) => t.type === 'page');
