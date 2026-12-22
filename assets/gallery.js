@@ -10,6 +10,15 @@ const kinds = $('kinds');
 const count = $('count');
 const sort = $('sort');
 const empty = $('empty');
+// Built here, not in index.html, to keep that page under 4 KB (see README).
+for (const [value, text] of [['author', 'Author'], ['smallest', 'Smallest file'], ['largest', 'Largest file']]) sort.add(new Option(text, value));
+empty.innerHTML = `<h2 id="empty-title"></h2>
+    <p id="empty-hint"></p>
+    <p class="links">
+    <button id="empty-widen" type="button" class="button primary"></button>
+    <button id="empty-clear" type="button" class="button">Clear search</button>
+    <a id="empty-commons" class="button">Search all SVGs on Commons</a>
+    </p>`;
 
 // ---- Live budget ---------------------------------------------------------------------
 // Running every SVG at once would load 7 MB and dozens of scripts. Cards go live while

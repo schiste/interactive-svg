@@ -247,6 +247,10 @@ try {
   check('a commented-out block, or its attribute elsewhere, is not a block', r.stored === null && r.tests[0] === 'ran' && !log.includes('/approved.json'), r);
 
   // Pages.
+  for (const page of ['index.html', 'view.html']) {
+    const bytes = readFileSync(join(ROOT, page)).length;
+    check(`${page} stays under 4000 bytes (see README, Performance)`, bytes < 4000, bytes);
+  }
   const view = `(() => { const b = document.getElementById('run'); return { button: getComputedStyle(b).display !== 'none', text: document.getElementById('kind').textContent,
     frame: document.querySelector('#stage .live-frame')?.localName, frames: document.querySelectorAll('#stage .live-frame').length, live: document.getElementById('stage').classList.contains('is-live') }; })()`;
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__msgs = []; if (window === top) addEventListener('message', (e) => __msgs.push(e.data));" });

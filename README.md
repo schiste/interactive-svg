@@ -97,6 +97,9 @@ gallery catalogue 1330 → ~160 ms, first thumbnail 1706 → ~320 ms, first live
 detail page live 1136–1365 → 175–392 ms. Commons latency varies a lot between runs: compare
 variants interleaved, not one after another.
 
+Keep `index.html` and `view.html` under 4 KB: Toolforge's proxy delays whatever follows the first
+4096 bytes of a page by about 200 ms, and its web server has no compression module (2026-12-22).
+
 ## Run locally
 
 ```sh
@@ -130,8 +133,8 @@ toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" --command 
 
 To update the site later: `git -C ~/www/static pull --ff-only`. Static files need no restart.
 tools-static sends no Cache-Control, so browsers keep old assets for a while. The pages therefore
-load them through `v2/`, a symlink to this folder. When a deploy changes assets that pages need,
-rename the link (`git mv v2 v3`) and update the three HTML files, so that nobody mixes versions.
+load them through `v3/`, a symlink to this folder. When a deploy changes assets that pages need,
+rename the link (`git mv v3 v4`) and update the three HTML files, so that nobody mixes versions.
 
 ## Licence
 
