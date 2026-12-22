@@ -53,6 +53,8 @@ await new Promise((resolve, reject) => { server.on('error', reject); server.list
 const profile = mkdtempSync(join(tmpdir(), 'isvg-gallery-'));
 // The resolver rule backs up the request interception below: no other host can be reached.
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--force-prefers-no-reduced-motion',
+  // A CI machine has no mouse, and the pages word their hints accordingly: declare one.
+  '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
   '--window-size=1200,900', '--no-first-run', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
   'about:blank'], { stdio: 'ignore' });
 
