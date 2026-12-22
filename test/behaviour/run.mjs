@@ -99,6 +99,12 @@ try {
   };
   const open = async (path) => { await send('Page.navigate', { url: ORIGIN + path }); await sleep(700); };
 
+  // For what must happen but may take longer on a busy machine.
+  const eventually = async (expression) => {
+    for (let i = 0; i < 80; i++) { if (await evaluate(expression)) return true; await sleep(100); }
+    return false;
+  };
+
   // Runs one drawing through liveFrame in a fresh page and collects what its frame posts.
   const live = async (name, options = {}, { wait = 700, path = `/svg/${encodeURIComponent(name)}.svg` } = {}) => {
     await open('/harness');
@@ -156,8 +162,20 @@ try {
     check(`no same-origin URL holds stored code: ${name}${options.runCode ? ', runCode' : ''}`, r.blobs === 0
       && (r.tag === 'img' || (r.src === null && r.srcdoc)) && (name !== 'Same origin' || r.tests[0]?.join() === 'about:srcdoc,null'), r);
   }
-  r = await live('Ordinary script');
-  check('control: the blob counter sees the blob of an ordinary file', r.blobs === 1, r);
+  check('control: the blob counter works', await evaluate("(() => { let n = 0; const c = URL.createObjectURL; URL.createObjectURL = (b) => { n++; return c.call(URL, b); }; URL.createObjectURL(new Blob()); URL.createObjectURL = c; return n; })()") === 1);
+  r = await live('Ordinary origin', {}, { wait: 1000 });
+  check('no same-origin URL holds an ordinary file either', r.blobs === 0 && r.src === null && r.srcdoc && r.tests[0]?.join() === 'blob:null,null,refused', r);
+
+  // Fitting a drawing to its frame.
+  const fits = await evaluate(`(async () => {
+    const { fitRoot } = await import('/assets/live.js');
+    return ['width="200" height="100"', 'width="210mm" height="297mm"', 'width="1in" height="72pt"', 'width="100%" height="100%"', 'width="10em" height="5em"', 'width="10" height="10" viewBox="1 2 3 4"', ''].map((size) => {
+      const svg = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" ' + size + '/>', 'image/svg+xml').documentElement;
+      fitRoot(svg);
+      return [(svg.getAttribute('viewBox') || '-').split(' ').map((n) => n === '-' ? n : Math.round(n)).join(' '), svg.getAttribute('width')].join('/');
+    });
+  })()`);
+  check('fitting reads units, and leaves relative sizes alone', fits.join(', ') === '0 0 200 100/100%, 0 0 794 1123/100%, 0 0 96 96/100%, -/100%, -/10em, 1 2 3 4/100%, -/', fits);
   r = await live('Fragment', { demo: false }, { wait: 1000 });
   check('a #fragment link works', r.tests[0]?.join() === 'about:srcdoc#r,rgb(0, 0, 255)', r);
   r = await live('Link', { demo: false }, { wait: 1000 });
@@ -232,6 +250,9 @@ try {
   // The demo tour.
   r = await live('Tour', {}, { wait: 1200 });
   check('the tour finds what isvg.on made interactive', r.demo[0]?.isvgDemo === 'playing' && r.demo[0].targets === 1, r);
+  r = await live('Not hover', {}, { wait: 3500 });
+  const [during, after] = [r.tests.find((t) => t[0] === 'during'), r.tests.find((t) => t[0] === 'after')];
+  check('the tour plays :not(:hover) rules and leaves them as they were', during?.slice(1).join() === '1,0.5' && after?.slice(1).join() === '0,0', r.tests);
   r = await live('Self', {}, { wait: 1200 });
   check('autoplay="self" gets no tour', r.stored.running && r.demo.length === 0, r);
 
@@ -274,9 +295,7 @@ try {
   v = await evaluate(view);
   check('detail page: approved code runs with no button', !v.button && v.frame === 'iframe' && v.live, v);
   await open('/view.html?file=Spin');
-  await sleep(300);
-  check('an ordinary file\'s blob: URL is dead once its frame has loaded', await evaluate(
-    "(async () => { const u = document.querySelector('#stage iframe').src; return u.startsWith('blob:') && await fetch(u).then(() => false, () => true); })()"));
+  check('detail page: an ordinary drawing reports its tour through the sandbox', await eventually("/Playing through its 14 views/.test(document.getElementById('kind').textContent)"));
   const forged = await evaluate(`(async () => {
     const w = document.querySelector('#stage iframe').contentWindow, kind = document.getElementById('kind');
     const say = async (data) => { dispatchEvent(new MessageEvent('message', { data, source: w })); return kind.textContent; };
@@ -325,9 +344,9 @@ try {
 
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "if (window === top) for (const s of ['localStorage', 'sessionStorage']) Object.defineProperty(window, s, { get() { throw new DOMException('blocked', 'SecurityError'); } });" });
   await open('/');
-  check('gallery: loads with browser storage blocked', await evaluate("document.querySelectorAll('.card').length") > 0);
+  check('gallery: loads with browser storage blocked', await eventually("document.querySelectorAll('.card').length > 0"));
   await open('/view.html?file=Self');
-  check('detail page: loads with browser storage blocked', await evaluate("document.getElementById('stage').classList.contains('is-live')"));
+  check('detail page: loads with browser storage blocked', await eventually("document.getElementById('stage').classList.contains('is-live')"));
 } catch (err) {
   check('the run completed', false, err.stack);
 } finally {

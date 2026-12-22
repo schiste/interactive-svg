@@ -126,6 +126,16 @@ export function fixtures(origin, stunPort) {
     'Not XML': stored(ran).replace('</svg>', ''),
     // No block.
     'Ordinary script': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect id="r" width="200" height="100" onclick="1"/><script>${ran}</script></svg>`,
+    'Ordinary origin': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><script><![CDATA[
+      let storage = 'refused'; try { storage = 'LEAK ' + localStorage.length; } catch {}
+      parent.postMessage({ test: [location.href.slice(0, 9), String(self.origin), storage] }, '*');]]></script></svg>`,
+    // A label at half opacity that the drawing hides, unless its group is hovered.
+    'Not hover': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><style>.t{opacity:.5}g:not(:hover) .t{opacity:0}.x:hover,g:not(:hover) .never{opacity:1}</style>
+      <g id="g"><rect width="9" height="9"/><text class="t" y="50">label</text></g><script><![CDATA[
+      const state = () => [document.querySelectorAll('.isvg-demo').length, getComputedStyle(document.querySelector('.t')).opacity];
+      let said = false;
+      setInterval(() => { if (!said && state()[0]) { said = true; parent.postMessage({ test: ['during', ...state()] }, '*');
+        document.querySelector('.isvg-demo').classList.remove('isvg-demo'); parent.postMessage({ test: ['after', ...state()] }, '*'); } }, 20);]]></script></svg>`,
     'Mentions a block': `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><!-- <metadata data-isvg-version="1"/> --><g data-isvg-version="1"/><script>${ran}</script></svg>`,
     'Commented script': '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><!-- <script>x</script> --><style>rect:hover { fill: red }</style><rect width="9" height="9"/></svg>',
     'Spin': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 10"><style>.f .c{visibility:hidden}.f:hover .c{visibility:visible}</style>${

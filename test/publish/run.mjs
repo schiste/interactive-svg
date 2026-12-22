@@ -186,7 +186,7 @@ try {
       equal(await js("[...document.querySelectorAll('*')].flatMap((e) => [...e.attributes]).filter((a) => /^\\s*blob:/i.test(a.value)).map((a) => a.ownerElement.id + ' ' + a.name)"),
         ['download href'], 'blob URLs in the page');
       equal(await js("['original', 'rebuilt'].map((i) => { const f = document.querySelector(`#${i} iframe`); return [f.getAttribute('sandbox'), f.hasAttribute('srcdoc') ? 'srcdoc' : f.src.slice(0, 19)]; })"),
-        [['allow-scripts', 'data:image/svg+xml;'], ['allow-scripts', 'srcdoc']], 'previews');
+        [['allow-scripts', 'srcdoc'], ['allow-scripts', 'srcdoc']], 'previews');
       equal(await js("document.querySelector('#still img').src.slice(0, 19)"), 'data:image/svg+xml;', 'image');
     }
   });
@@ -205,7 +205,7 @@ try {
     equal(state.user, 'Ada Example', 'still signed in');
   });
 
-  await test('a file too large for a data: URL still previews, isolated', async () => {
+  await test('a file of over 2 MB previews too, isolated', async () => {
     state.user = 'Ada Example';
     await open();
     state.requests.length = 0;
@@ -217,6 +217,18 @@ try {
     equal(await js("[__ran.length, __ran.flatMap((r) => r.leaks), __ran.every((r) => r.origin === 'null')]"), [2, [], true], 'both ran, isolated');
     equal(state.requests.filter((r) => r.cookie), [], 'requests with the cookie');
     equal(state.user, 'Ada Example', 'still signed in');
+  });
+
+  await test('a file the server would refuse says so before signing in', async () => {
+    state.user = 'Ada Example';
+    const drawing = (prolog) => `${prolog}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9"/></svg>`;
+    for (const [prolog, blocked] of [['<!DOCTYPE svg [<!ENTITY ns_x "http://x/">]>', true], ['<?xml version="1.0"?><?xpacket begin=""?>', false],
+      ['<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">', false]]) {
+      await open();
+      await js(`document.getElementById('source').value = ${JSON.stringify(drawing(prolog))}; document.getElementById('use-source').click()`);
+      await until("!document.getElementById('review').hidden && document.getElementById('user').textContent");
+      equal(await js("[document.getElementById('check').disabled, /cannot publish/.test(document.getElementById('check-hint').textContent), /cannot publish/.test(document.getElementById('report').textContent)]"), [blocked, blocked, blocked], prolog);
+    }
   });
 
   await test('api/ sends no CORS headers and every POST checks X-CSRF', async () => {

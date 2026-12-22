@@ -14,7 +14,7 @@ Toolforge is far from most visitors and slow per byte, so bytes on the critical 
 ## How the SVGs run live
 
 An SVG only runs its scripts, SMIL and CSS interaction when it is a document, not an `<img>`.
-`assets/live.js` fetches the file, wraps it in a `Blob` of type `image/svg+xml` and loads it in
+`assets/live.js` fetches the file, wraps it in a `Blob` of type `image/svg+xml` and loads it inside
 `<iframe sandbox="allow-scripts">`:
 
 - Commons' CSP header on `upload.wikimedia.org` (`script-src 'none'; frame-ancestors 'none'`, report-only
@@ -22,6 +22,8 @@ An SVG only runs its scripts, SMIL and CSS interaction when it is a document, no
 - Without `allow-same-origin` the frame has an opaque origin: uploaded code cannot read this page,
   its storage or its cookies. `test/live-test.html` proves both (expect `"reached":"isolated"`,
   `"storage":"no storage"`, `"origin":"null"`).
+- The blob: URL is made inside the sandbox too. Made by the page, it would carry the site's origin,
+  and opening it in a new tab would run the drawing's code outside the sandbox.
 
 ## The demo tour
 
@@ -128,13 +130,32 @@ Build the catalogue once, then hourly (a scheduled job on Toolforge's Python ima
 ```sh
 CMD="python3 /data/project/interactive-svg/www/static/tools/build_catalog.py --out /data/project/interactive-svg/www/static/catalog.json --cache /data/project/interactive-svg/catalog-cache.json"
 toolforge jobs run catalog-once --image python3.13 --wait --command "$CMD"
-toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" --command "$CMD"
+toolforge jobs run catalog --image python3.13 --schedule "17 * * * *" --timeout 1800 --emails onfailure --command "$CMD"
 ```
+
+A failed run sends an email to the tool's maintainers. If the catalogue is more than six hours old,
+the pages stop trusting it and ask the Commons API instead, which is slower but current.
 
 To update the site later: `git -C ~/www/static pull --ff-only`. Static files need no restart.
 tools-static sends no Cache-Control, so browsers keep old assets for a while. The pages therefore
-load them through `v4/`, a symlink to this folder. When a deploy changes assets that pages need,
-rename the link (`git mv v4 v5`) and update the three HTML files, so that nobody mixes versions.
+load them through `v5/`, a symlink to this folder. When a deploy changes assets that pages need,
+add the next link (`ln -s . v6`), update the three HTML files, and remove the link before the last
+one. The last one stays, because browsers may still hold pages that point to it.
+
+## Tests
+
+`.github/workflows/test.yml` runs everything on each push. Wait for it before you deploy. By hand:
+
+```sh
+python3 test/behaviour/test_catalog.py   # the catalogue builder
+node test/behaviour/run.mjs              # stored code, isolation, fitting, the demo tour
+node test/gallery/run.mjs                # the gallery, the detail page, the API fallback
+node test/encoder/run.mjs                # the encoder and the prediction of Commons' checks
+node test/publish/run.mjs                # the publish page, with a fake server
+php test/api/run.php && bash test/api/web.sh   # the PHP API (PHP 8.2, or a Toolforge shell)
+```
+
+The browser suites need Node 22 or later and Chrome; set `CHROME` if it is not in the usual macOS place.
 
 ## Licence
 

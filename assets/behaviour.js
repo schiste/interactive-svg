@@ -187,7 +187,7 @@ export function confineFrames() {
   if (document.querySelector('meta[data-isvg-confine]')) return;
   const meta = document.createElement('meta');
   meta.httpEquiv = 'Content-Security-Policy';
-  meta.content = 'frame-src blob:'; // blob: for ordinary files on the same page; srcdoc needs none
+  meta.content = 'frame-src blob:'; // blob: for ordinary files, which run from one inside their sandbox; srcdoc needs none
   meta.dataset.isvgConfine = '';
   document.head.append(meta);
 }

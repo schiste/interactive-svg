@@ -38,15 +38,37 @@ export function demoTour(STEP_MS, MAX_TARGETS) {
 
   // 3. CSS :hover. A script can't set :hover, so each :hover rule is copied as a .isvg-demo
   //    rule, and the tour sets that class on the element the selector hovers.
+  //    `:not(:hover)` is the opposite: there the class joins the condition, so that a part counts
+  //    as hovered during its turn. A copy of such a rule would apply to everything, for good.
   const copies = [];
+  const selectors = (text) => { // splits at the commas that are not inside brackets
+    const out = [''];
+    let depth = 0;
+    for (const c of text) {
+      if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      if (c === ',' && !depth) out.push('');
+      else out[out.length - 1] += c;
+    }
+    return out;
+  };
+  const NOT_HOVER = /:not\(\s*:hover\s*\)/g;
   const walk = (list, owner) => {
     for (const rule of list) {
       if (rule.cssRules && !rule.selectorText) walk(rule.cssRules, rule); // @media and friends
       if (!rule.selectorText || !rule.selectorText.includes(':hover')) continue;
-      copies.push([owner, rule.cssText.replace(/:hover\b/g, '.isvg-demo')]);
-      for (const sel of rule.selectorText.split(',')) {
+      const original = selectors(rule.selectorText);
+      const plain = original.filter((sel) => sel.includes(':hover') && !/:not\([^)]*:hover/.test(sel));
+      if (plain.length) {
+        const body = rule.cssText.slice(rule.selectorText.length);
+        copies.push([owner, plain.join().replace(/:hover\b/g, '.isvg-demo') + body]);
+      }
+      if (NOT_HOVER.test(rule.selectorText)) {
+        rule.selectorText = rule.selectorText.replace(NOT_HOVER, ':not(:hover, .isvg-demo)');
+      }
+      for (const sel of original) {
         if (!sel.includes(':hover')) continue;
-        const base = sel.split(':hover')[0].trim();
+        const base = sel.split(/:not\(\s*:hover|:hover/)[0].trim();
         // A flipbook frame shows a hidden part inside itself on hover: `.frame:hover .content`.
         const shows = /\S/.test(sel.split(':hover')[1] || '')
           && /visibility|display|opacity/.test(rule.style ? rule.style.cssText : '');

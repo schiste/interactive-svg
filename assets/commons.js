@@ -6,6 +6,8 @@ const API = 'https://commons.wikimedia.org/w/api.php';
 const CACHE_KEY = 'isvg:catalog:v4'; // v4: compact catalog.json; drops older caches
 const DETAILS_KEY = 'isvg:details:v1';
 const CACHE_TTL_MS = 60 * 60 * 1000; // one hour
+// Longer than the builder may hold a list back (SHRINK_RUNS in tools/build_catalog.py).
+const STALE_MS = 6 * 60 * 60 * 1000;
 
 async function api(params) {
   const url = new URL(API);
@@ -146,7 +148,24 @@ async function prebuiltCatalog() {
   const c = await getJson('catalog.json');
   if (c.version !== 2 || !Array.isArray(c.files) || !c.files.length) throw new Error('catalog.json malformed');
   const files = c.files.map((r) => expand(r, c.categories)).filter((f) => f.url);
-  return { categories: c.categories, files };
+  const prebuilt = { categories: c.categories, files };
+  return Date.now() - Date.parse(c.built) > STALE_MS ? refreshed(prebuilt) : prebuilt;
+}
+
+// The hourly job has stopped: ask Commons itself, so that removed files disappear and new ones
+// show. Only the job knows each file's kind, so that part of the old list is kept.
+async function refreshed(old) {
+  console.warn('catalog.json is out of date. Asking Commons instead.');
+  try {
+    const fresh = await fetchCatalog();
+    if (!fresh.files.length) return old;
+    const kinds = new Map(old.files.map((f) => [f.name, f.kind]));
+    for (const f of fresh.files) f.kind = kinds.get(f.name) ?? null;
+    return fresh;
+  } catch (err) {
+    console.warn(err);
+    return old;
+  }
 }
 
 // Descriptions: needed for search and the detail page, not to paint the gallery.

@@ -8,6 +8,7 @@ final class SvgCheck
     public const MAX_BYTES = 10 * 1024 * 1024; // the same limit as assets/publish.js
     public const MAX_CODE_BYTES = 256 * 1024;
     public const MAX_TAGS = 200000;
+    public const MAX_ATTRIBUTES = 500; // on one element
     private const SVG_NS = 'http://www.w3.org/2000/svg';
     private const FORBIDDEN = ['script', 'handler', 'listener', 'iframe', 'object', 'embed'];
     private const ANIMATION = ['set', 'animate', 'animatetransform', 'animatemotion', 'animatecolor'];
@@ -27,6 +28,12 @@ final class SvgCheck
         // Far above any real drawing; keeps the tree's memory and the walk below bounded.
         if (substr_count($svg, '<') > self::MAX_TAGS) {
             throw self::refuse('The file has too many elements.');
+        }
+        // libxml2 compares every attribute of an element with all the others. The quantifiers are
+        // possessive, so the search never backtracks; false means PCRE gave up.
+        $attribute = '\s++[^\s=<>"\']++\s*+=\s*+(?:"[^"<]*+"|\'[^\'<]*+\')';
+        if (preg_match('~<[^\s<>!?/="\']++(?:' . $attribute . '){' . (self::MAX_ATTRIBUTES + 1) . '}~', $svg) !== 0) {
+            throw self::refuse('An element has too many attributes.');
         }
         $doc = self::parse($svg);
         $root = $doc->documentElement;
@@ -71,8 +78,11 @@ final class SvgCheck
         if ($doc->doctype !== null && ((string) $doc->doctype->internalSubset !== '' || $doc->doctype->entities->length > 0)) {
             throw self::refuse('The file declares XML entities, which are not accepted.');
         }
-        if ((new DOMXPath($doc))->query('//processing-instruction()')->length > 0) {
-            throw self::refuse('The file has an XML processing instruction, such as a linked style sheet.');
+        // Browsers act only on names that XML reserves, such as xml-stylesheet. Editors leave others.
+        foreach ((new DOMXPath($doc))->query('//processing-instruction()') as $instruction) {
+            if (stripos($instruction->nodeName, 'xml') === 0) {
+                throw self::refuse('The file has an XML processing instruction, such as a linked style sheet.');
+            }
         }
         return $doc;
     }

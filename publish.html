@@ -5,14 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Publish an interactive SVG · Interactive SVG</title>
   <meta name="description" content="Prepare a scripted SVG for Wikimedia Commons, check it, and publish it from your own account.">
-  <!-- "frame-src data: blob:" also stops code in a preview from navigating its frame elsewhere. No
+  <!-- "frame-src blob:" also stops code in a preview from navigating its frame elsewhere. No
        script-src: the previews inherit this policy and need inline scripts. -->
-  <meta http-equiv="Content-Security-Policy" content="frame-src data: blob:; object-src 'none'; base-uri 'none'">
-  <!-- Unlike the gallery, this page acts on the author's account, so everything it runs comes
-       from its own origin, never from tools-static. -->
-  <link rel="stylesheet" href="v4/assets/app.css">
-  <link rel="stylesheet" href="v4/assets/publish.css">
-  <script type="module" src="v4/assets/publish.js"></script>
+  <meta http-equiv="Content-Security-Policy" content="frame-src blob:; object-src 'none'; base-uri 'none'">
+  <!-- This page acts on the author's account, so everything it runs comes from its own origin,
+       never from tools-static. The gallery pages share that origin and do load scripts from
+       tools-static, so whoever controls this tool's files there could still use a session:
+       see "Before you start" in docs/OAUTH-SETUP.md. -->
+  <link rel="stylesheet" href="v5/assets/app.css">
+  <link rel="stylesheet" href="v5/assets/publish.css">
+  <script type="module" src="v5/assets/publish.js"></script>
 </head>
 <body>
   <header class="site"><a class="brand" href="./">← Interactive SVG</a></header>

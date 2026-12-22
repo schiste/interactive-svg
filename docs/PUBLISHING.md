@@ -73,8 +73,8 @@ gallery). Files without a block behave as before.
 - `assets/encoder.js`: `async encode(svgText) -> {svg, code, changes, warnings, errors}`.
   `changes`, `warnings`, `errors` are arrays of `{code, message}` in plain English. `svg` is null
   when `errors` is non-empty.
-- `assets/commons-filter.js`: `checkSvg(svgText) -> [{code, message}]`, a port of MediaWiki's
-  upload checks; empty means no known reason to refuse.
+- `assets/commons-filter.js`: `checkSvg(svgText) -> [{code, message}]`, predicts Commons'
+  upload checks from their documented and observed behaviour; empty means no known reason to refuse.
 - `publish.html`, `assets/publish.js`: the author-facing page.
 - `api/`: the PHP 8.2 backend (OAuth 2, stash, publish). Its configuration lives outside the web
   root.

@@ -258,6 +258,18 @@ test('broken, foreign, non-UTF-8 and entity-declaring files are refused', functi
     }
     refuses(413, fn () => SvgCheck::check(str_repeat(' ', SvgCheck::MAX_BYTES + 1)));
 });
+test('harmless instructions pass, and one element cannot have endless attributes', function () {
+    same(false, SvgCheck::check(svg('<?xpacket begin="x"?><g a="1" b = \'2\'/>')));
+    $many = fn (int $n) => implode(' ', array_map(fn ($i) => "a$i=\"$i\"", range(1, $n)));
+    same(false, SvgCheck::check(svg('<g ' . $many(SvgCheck::MAX_ATTRIBUTES) . '/>')));
+    refuses(422, fn () => SvgCheck::check(svg('<g ' . $many(SvgCheck::MAX_ATTRIBUTES + 1) . '/>')));
+    same(false, SvgCheck::check(svg(str_repeat('<g a="1" b="2"/>', 5000)))); // many, but on many elements
+    foreach (['<g ' . $many(900000) . '/>', str_repeat('<', 9000000), '<g ' . str_repeat('a="', 3000000), str_repeat("<g a='", 1500000), '<g' . str_repeat(' ', 9000000)] as $i => $hostile) {
+        $start = hrtime(true);
+        refuses(422, fn () => SvgCheck::check(svg($hostile)));
+        same(true, hrtime(true) - $start < 3e9, "hostile $i is refused within 3 s");
+    }
+});
 test('damaged, doubled or oversized behaviour blocks are refused', function () {
     refuses(422, fn () => SvgCheck::check(svg(block('1', hash('sha256', '2')))));
     refuses(422, fn () => SvgCheck::check(svg(block('1') . block('2'))));

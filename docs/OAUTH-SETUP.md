@@ -6,6 +6,14 @@ says that signing in is not available, and authors can still prepare and downloa
 Never put the client secret in the repository, an issue, a chat or a command line: the checkout is
 the web root of two web servers, and command lines are visible to other users of the bastion.
 
+## Before you start
+
+The publisher shares its origin with the gallery, whose scripts come from `tools-static.wmflabs.org`.
+Whoever could change this tool's files there could act for a signed-in author. Those files belong to
+this tool alone, but a second Toolforge tool (say `interactive-svg-publish`) that serves only
+`publish.html`, `assets/` and `api/` would separate the two completely, and is the safer choice.
+Create it at <https://toolsadmin.wikimedia.org/>, and use its name in the callback address below.
+
 ## 1. Run the backend tests on Toolforge
 
 They use a fake network: no wiki, account or secret is involved.

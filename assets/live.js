@@ -1,8 +1,8 @@
 // Runs a Commons SVG live, isolated from the page.
 //
 // The bytes are fetched (Commons sends Access-Control-Allow-Origin: *) and wrapped in a
-// Blob of type image/svg+xml. Loaded in <iframe sandbox="allow-scripts"> the SVG becomes its
-// own document: its <script>, SMIL and CSS run, Commons' CSP header (which would forbid
+// Blob of type image/svg+xml inside an <iframe sandbox="allow-scripts">. There the SVG becomes
+// its own document: its <script>, SMIL and CSS run, Commons' CSP header (which would forbid
 // scripts and framing) does not travel with the bytes, and without allow-same-origin the
 // frame gets an opaque origin, so uploaded code cannot reach this page or its storage.
 //
@@ -94,9 +94,18 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 // Starts after the file's own load handlers, so it sees the drawing as its scripts left it.
 const demoSource = () => `addEventListener('load', () => setTimeout(() => (${demoTour})(${DEMO_STEP_MS}, ${DEMO_MAX_TARGETS}), 600));`;
 
+// A length in CSS pixels, or NaN for one that depends on the surroundings (%, em).
+const PIXELS = { '': 1, px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6 };
+function pixels(length) {
+  const [, number, unit] = /^\s*([+-]?[\d.]+(?:e[+-]?\d+)?)([a-z]*)\s*$/i.exec(length ?? '') ?? [];
+  return Number(number) * PIXELS[unit?.toLowerCase()];
+}
+
+// Makes a drawing of a fixed size scale to its frame. Without a viewBox its content is laid out
+// in pixels, whatever unit the size is given in.
 export function fitRoot(svg) {
-  const w = parseFloat(svg.getAttribute('width'));
-  const h = parseFloat(svg.getAttribute('height'));
+  const w = pixels(svg.getAttribute('width'));
+  const h = pixels(svg.getAttribute('height'));
   if (!svg.hasAttribute('viewBox') && w > 0 && h > 0) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   if (svg.hasAttribute('viewBox')) {
     svg.setAttribute('width', '100%');
@@ -131,6 +140,20 @@ function stillImage(url, { fit, title }) {
   return img;
 }
 
+// Loads an SVG document into a sandboxed frame. Its blob: URL is made inside the sandbox, where
+// the origin is opaque. One made by this page would carry the site's origin, so opening the frame
+// in a new tab would run the drawing's code outside the sandbox, next to a signed-in session.
+// What the drawing posts to its parent is passed on. (A data: URL would need no inner frame, but
+// Chrome refuses those over 2 MB and loads them slowly.)
+export function loadIsolated(frame, svgText) {
+  const code = `const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+    f.src = URL.createObjectURL(new Blob([${JSON.stringify(svgText).replace(/</g, '\\u003c')}], { type: 'image/svg+xml' }));
+    addEventListener('message', (e) => { if (e.source === f.contentWindow) parent.postMessage(e.data, '*'); });
+    document.body.append(f);`;
+  frame.srcdoc = `<!DOCTYPE html><body><script>${code}</script>`;
+}
+
 // Returns { frame, kind, stored, dispose }. The caller inserts the frame and calls dispose() to
 // stop it. `stored` is null for a file without a behaviour block; otherwise
 // { approved, running, error }, and when not running `frame` is a still image. `error` says why
@@ -144,10 +167,6 @@ export async function liveFrame(url, { fit = true, demo = true, interactive = tr
     const frame = stillImage(url, { fit, title });
     return { frame, kind: 'script', stored: stored.state, dispose: () => frame.remove() };
   }
-  // Stored code never gets a blob: URL. Such a URL carries this site's origin, so opening the frame
-  // in a new tab would run the code outside the sandbox, next to a signed-in session.
-  // Ordinary files keep blob:, because Chrome refuses data: URLs over 2 MB and loads them slowly.
-  const blobUrl = stored ? null : URL.createObjectURL(new Blob([prepare(file.text, { fit, demo })], { type: 'image/svg+xml' }));
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
@@ -155,21 +174,11 @@ export async function liveFrame(url, { fit = true, demo = true, interactive = tr
   frame.className = 'live-frame';
   if (!interactive) frame.tabIndex = -1;
   if (stored) stored.load(frame);
-  else {
-    // Once the frame has loaded, the URL has done its job. Revoked, it can't be reopened in a tab
-    // of its own. The timer is for a file that holds back its load event.
-    const revoke = () => URL.revokeObjectURL(blobUrl);
-    frame.addEventListener('load', revoke, { once: true });
-    setTimeout(revoke, 5000);
-    frame.src = blobUrl;
-  }
+  else loadIsolated(frame, prepare(file.text, { fit, demo }));
   return {
     frame,
     kind: stored ? 'script' : classify(file.text),
     stored: stored ? stored.state : null,
-    dispose() {
-      frame.remove();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-    },
+    dispose: () => frame.remove(),
   };
 }

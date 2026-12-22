@@ -13,14 +13,15 @@ Standard library only, so it runs on Toolforge's python image as is.
 """
 
 import argparse
-import calendar
 import html
+import http.client
 import json
 import os
 import re
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -33,20 +34,30 @@ UPLOAD = "https://upload.wikimedia.org/wikipedia/commons/"
 THUMB = "https://thumb.wikimedia.org/wikipedia/commons/thumb/"
 PAGE = "https://commons.wikimedia.org/wiki/File:"
 POLITE_DELAY_S = 0.5
+MAX_SVG_BYTES = 20 * 1024 * 1024  # four times the largest file seen; a bigger one is listed, not read
+SAVE_EVERY = 20  # downloads between two saves of the cache, so a stopped run is not lost
 
 
-def get(url, params=None):
+def get(url, params=None, limit=None):
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=60) as res:
-                return res.read()
+                if limit is None:
+                    return res.read()
+                body = res.read(limit + 1)
+                if len(body) > limit:
+                    raise ValueError(f"larger than {limit} bytes")
+                return body
         except urllib.error.HTTPError as err:
             if err.code not in (429, 500, 502, 503, 504) or attempt == 3:
                 raise
-            time.sleep(2 ** attempt * 5)
+        except (OSError, http.client.HTTPException):  # no connection, timeout, cut short
+            if attempt == 3:
+                raise
+        time.sleep(2 ** attempt * 5)
     raise RuntimeError("unreachable")
 
 
@@ -106,15 +117,30 @@ def safe_url(value):
 CLASSIFIER = 2
 
 
+# Anyone can add a file to the category, so what follows must take linear time on any text: no
+# pattern may scan ahead again and again for an end that never comes.
 def without_comments(text):
     """Drops XML comments, but not text that merely looks like one inside a CDATA section."""
-    return re.sub(r"<!\[CDATA\[.*?\]\]>|<!--.*?-->", lambda m: "" if m[0].startswith("<!--") else m[0], text, flags=re.S)
+    kept, at = [], 0
+    for mark in re.finditer(r"<!\[CDATA\[|<!--", text):
+        if mark.start() < at:
+            continue  # inside the section or comment before it
+        comment = mark[0] == "<!--"
+        close = "-->" if comment else "]]>"
+        end = text.find(close, mark.end())
+        if end < 0:
+            break  # not well-formed: the rest is kept as it is
+        end += len(close)
+        kept.append(text[at:mark.start() if comment else end])
+        at = end
+    return "".join(kept) + text[at:]
 
 
 def has_behaviour(text):
     """True when the file seems to store its code in a behaviour block (docs/PUBLISHING.md). Only a
     hint for the catalogue: the browser validates the block before running anything."""
-    return re.search(r"<(?:[\w.-]+:)?metadata\s[^>]*?\bdata-isvg-version\s*=", without_comments(text)) is not None
+    tags = re.finditer(r"<(?:[\w.-]+:)?metadata\s[^<>]*", without_comments(text))
+    return any(re.search(r"\bdata-isvg-version\s*=", tag[0]) for tag in tags)
 
 
 # Same rules as classify() in assets/live.js.
@@ -131,21 +157,28 @@ def classify(text):
     return "static"
 
 
-SHRINK_HOLD_S = 3 * 3600
+SHRINK_RUNS = 3
+SHRUNK = "shrunk-runs"  # kept in the cache file, next to the SHA-1 keys
 
 
-def refuse_shrunk(path, count):
-    """Keeps the published catalogue when the new list looks incomplete, but only for a few hours:
-    files that were added in bulk and then removed from Commons must not stay listed here."""
+def refuse_shrunk(path, count, state):
+    """Keeps the published catalogue when the new list looks incomplete, but only for a few hourly
+    runs: files that were added in bulk and then removed from Commons must not stay listed here.
+    `state` remembers how many complete runs in a row gave a short list. Runs that failed do not
+    count, so the first answer after an outage is held back too."""
     try:
         with open(path, encoding="utf-8") as f:
-            old = json.load(f)
-        before = len(old["files"])
-        age = time.time() - calendar.timegm(time.strptime(old["built"], "%Y-%m-%dT%H:%M:%SZ"))
+            before = len(json.load(f)["files"])
     except (OSError, ValueError, KeyError, TypeError):
-        return
-    if count < before * 0.8 and age < SHRINK_HOLD_S:
-        raise SystemExit(f"{count} files instead of {before}: not published yet, in case the answer was incomplete.")
+        before = 0
+    if count >= before * 0.8:
+        state.pop(SHRUNK, None)
+        return None
+    state[SHRUNK] = state.get(SHRUNK, 0) + 1
+    if state[SHRUNK] > SHRINK_RUNS:
+        del state[SHRUNK]
+        return None
+    return f"{count} files instead of {before}: not published yet, in case the answer was incomplete."
 
 
 def files_in(category):
@@ -193,7 +226,9 @@ def describe_code(f, key, cache, fetch=get, delay=POLITE_DELAY_S):
     entry = cache.get(f"{CLASSIFIER}:{key}")
     if entry is None:
         try:
-            text = fetch(f["url"]).decode("utf-8", "replace")
+            if (f["size"] or 0) > MAX_SVG_BYTES:
+                raise ValueError("too large to read")
+            text = fetch(f["url"], limit=MAX_SVG_BYTES).decode("utf-8", "replace")
             entry = cache[f"{CLASSIFIER}:{key}"] = {"k": classify(text), "b": int(has_behaviour(text))}
             done = 1
         except Exception as err:  # one bad file must not sink the catalogue
@@ -236,12 +271,12 @@ def write_atomic(path, payload):
     os.replace(tmp, path)
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default="catalog.json")
     ap.add_argument("--details", help="descriptions file (default: details.json next to --out)")
     ap.add_argument("--cache", default=os.path.expanduser("~/catalog-cache.json"))
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     try:
         with open(args.cache, encoding="utf-8") as f:
@@ -265,10 +300,15 @@ def main():
 
     fetched = 0
     for f in by_title.values():
-        fetched += describe_code(f, f.pop("sha1") or f["url"], kinds)
+        done = describe_code(f, f.pop("sha1") or f["url"], kinds)
+        fetched += done
+        if done and fetched % SAVE_EVERY == 0:
+            write_atomic(args.cache, kinds)
 
+    refusal = refuse_shrunk(args.out, len(by_title), kinds)
     write_atomic(args.cache, kinds)
-    refuse_shrunk(args.out, len(by_title))
+    if refusal:
+        raise SystemExit(refusal)
     files = sorted(by_title.values(), key=lambda f: f["name"].casefold())
     names = [c.removeprefix("Category:") for c in categories]
     built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

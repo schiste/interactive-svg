@@ -5,6 +5,8 @@
 import { buildDocument, loadWhenLaidOut, readBehaviour } from './behaviour.js';
 import { checkSvg } from './commons-filter.js';
 import { encode } from './encoder.js';
+import { fitRoot, loadIsolated } from './live.js';
+import { scanXml } from './xml-scan.js';
 
 const MAX_BYTES = 10 * 1024 * 1024; // as SvgCheck::MAX_BYTES in api/lib/svgcheck.php
 const DRAFT_KEY = 'isvg-publish-draft';
@@ -39,6 +41,16 @@ function decodeSvg(buffer) {
   return text.replace(/^(<\?xml[^>]*?)\s+encoding\s*=\s*["'][^"']*["']/, '$1');
 }
 
+// What api/lib/svgcheck.php refuses although Commons may accept it, so that authors learn it here
+// and not after they have signed in. Returns the reason, or null.
+function notPublishable(svg) {
+  for (const { type, start, end, name } of scanXml(svg)) {
+    if (type === 'doctype' && /\[\s*[^\s\]]/.test(svg.slice(start, end))) return 'it declares XML entities in its DOCTYPE';
+    if (type === 'pi' && start > 0 && /^xml/i.test(name)) return `it has a <?${name}?> instruction`;
+  }
+  return null;
+}
+
 async function chooseFile(chosen) {
   if (!chosen) return;
   if (!/\.svg$/i.test(chosen.name)) return say('file-status', 'Choose a file whose name ends in .svg.', true);
@@ -53,7 +65,7 @@ async function chooseFile(chosen) {
 }
 
 async function load(name, text) {
-  const mine = { name, text, svg: null };
+  const mine = { name, text, svg: null, barrier: null };
   file = mine;
   dropStash();
   say('publish-result', '');
@@ -67,7 +79,11 @@ async function load(name, text) {
     if (result.svg === null && result.errors.length === 1 && result.errors[0].code === 'no-code') {
       result = { ...result, svg: text, errors: [], changes: [{ message: 'The drawing has no script, so nothing had to be moved.' }] };
     }
-    if (result.svg !== null) refusals = checkSvg(result.svg);
+    if (result.svg !== null) {
+      refusals = checkSvg(result.svg);
+      mine.barrier = notPublishable(result.svg);
+      if (mine.barrier) result.warnings.push({ message: `This site cannot publish the file for you: ${mine.barrier}. Remove that, or download the file and upload it on Commons yourself.` });
+    }
   } catch (err) {
     console.error(err);
     result = { svg: null, code: null, changes: [], warnings: [], errors: [{ message: `This page could not process the file: ${err.message}` }] };
@@ -88,7 +104,7 @@ async function load(name, text) {
 // ---- 2. Comparison, report, download ---------------------------------------------------------
 
 // Anything here may still hold a script, and a document opened in its own tab leaves its sandbox.
-// So nothing gets a blob: URL of a document type, because that document would have this site's
+// So this page makes no blob: URL of a document type, because that document would have this site's
 // origin and could use the author's session. data: and srcdoc documents never have it.
 function dataUrl(svg) {
   return new Promise((resolve, reject) => {
@@ -100,26 +116,19 @@ function dataUrl(svg) {
 }
 
 // The sandbox of live.js: scripts run, but with an opaque origin.
-function sandbox(title, source) {
+function sandbox(title) {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.setAttribute('referrerpolicy', 'no-referrer');
   frame.className = 'live-frame';
   frame.title = title;
-  Object.assign(frame, source);
   return frame;
 }
 
-// Chrome refuses data: documents over 2 MB. A larger one runs from a blob: URL made inside the
-// sandbox, whose origin is opaque, so the address is useless outside it.
-const MAX_DATA_URL = 2_000_000;
-async function documentFrame(title, svg) {
-  const url = await dataUrl(svg);
-  if (url.length < MAX_DATA_URL) return sandbox(title, { src: url });
-  const code = `const f = document.body.appendChild(document.createElement('iframe'));
-    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
-    f.src = URL.createObjectURL(new Blob([${JSON.stringify(svg).replace(/</g, '\\u003c')}], { type: 'image/svg+xml' }));`;
-  return sandbox(title, { srcdoc: `<!DOCTYPE html><body><script>${code}</script>` });
+function documentFrame(title, svg) {
+  const frame = sandbox(title);
+  loadIsolated(frame, svg);
+  return frame;
 }
 
 // As in live.js: a drawing with a fixed size scales to its frame.
@@ -127,17 +136,13 @@ function fitted(svgText) {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const root = doc.documentElement;
   if (doc.querySelector('parsererror') || root.localName !== 'svg') return svgText;
-  const [w, h] = ['width', 'height'].map((side) => parseFloat(root.getAttribute(side)));
-  if (!root.hasAttribute('viewBox') && w > 0 && h > 0) root.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  if (!root.hasAttribute('viewBox')) return svgText;
-  root.setAttribute('width', '100%');
-  root.setAttribute('height', '100%');
+  fitRoot(root);
   return new XMLSerializer().serializeToString(doc);
 }
 
 async function rebuilt(svg, title) {
   if (!await readBehaviour(svg)) return documentFrame(title, fitted(svg)); // no script to rebuild
-  const frame = sandbox(title, {});
+  const frame = sandbox(title);
   loadWhenLaidOut(frame, buildDocument(svg, { fit: true })); // code may measure the drawing
   return frame;
 }
@@ -236,8 +241,8 @@ function showSession() {
 }
 
 function updateForm() {
-  $('check').disabled = !file?.svg;
-  $('check-hint').textContent = file?.svg
+  $('check').disabled = !file?.svg || Boolean(file.barrier);
+  $('check-hint').textContent = file?.barrier ? `This site cannot publish this file: ${file.barrier}.` : file?.svg
     ? 'Sends the file to Commons for its automatic checks. This does not publish it.'
     : 'Choose a file in step 1 first.';
 }
@@ -379,7 +384,7 @@ $('filename').addEventListener('input', dropStash);
 $('license').addEventListener('change', showConfirm);
 $('form').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (file?.svg) busy(check).then(() => {
+  if (file?.svg && !file.barrier) busy(check).then(() => {
     // Disabling the form dropped the focus. Failures are announced by #check-result.
     if (session.user) $(stash ? 'confirm' : 'check').focus();
     else $('signin').focus();
