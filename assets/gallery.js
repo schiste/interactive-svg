@@ -172,7 +172,10 @@ async function playFeature() {
     if (!current() || feature.handle) return handle.dispose();
     feature.handle = handle;
     handle.frame.addEventListener('load', () => {
-      if (feature.handle === handle) $('feature-stage').classList.add('is-live');
+      if (feature.handle !== handle) return;
+      $('feature-stage').classList.add('is-live');
+      performance.mark('isvg:feature');
+      performance.mark('isvg:live');
     }, { once: true });
     $('feature-stage').append(handle.frame);
     featureNote(canHover ? 'Move the pointer left and right over it to turn it.' : 'Tap across it, from left to right, to turn it.');
