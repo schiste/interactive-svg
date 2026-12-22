@@ -45,7 +45,7 @@ function decodeSvg(buffer) {
 // and not after they have signed in. Returns the reason, or null.
 function notPublishable(svg) {
   for (const { type, start, end, name } of scanXml(svg)) {
-    if (type === 'doctype' && /\[\s*[^\s\]]/.test(svg.slice(start, end))) return 'it declares XML entities in its DOCTYPE';
+    if (type === 'doctype' && svg.slice(start, end).includes('[')) return 'it declares XML entities in its DOCTYPE';
     if (type === 'pi' && start > 0 && /^xml/i.test(name)) return `it has a <?${name}?> instruction`;
   }
   return null;

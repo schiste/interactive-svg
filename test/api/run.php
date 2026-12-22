@@ -264,6 +264,14 @@ test('harmless instructions pass, and one element cannot have endless attributes
     same(false, SvgCheck::check(svg('<g ' . $many(SvgCheck::MAX_ATTRIBUTES) . '/>')));
     refuses(422, fn () => SvgCheck::check(svg('<g ' . $many(SvgCheck::MAX_ATTRIBUTES + 1) . '/>')));
     same(false, SvgCheck::check(svg(str_repeat('<g a="1" b="2"/>', 5000)))); // many, but on many elements
+    // Attributes that the DOCTYPE would add to each <g>, behind every way to hide the DOCTYPE.
+    $defaults = '<!DOCTYPE svg SYSTEM ">" [<!ATTLIST g ' . implode(' ', array_map(fn ($i) => "a$i CDATA '1'", range(1, 80000))) . '>]>';
+    foreach (['', '<!-- <!DOCTYPE svg> - -->', "<?xml version='1.0'?>\n<?a ? <!DOCTYPE ?>", "\xEF\xBB\xBF"] as $before) {
+        $start = hrtime(true);
+        refuses(422, fn () => SvgCheck::check($before . $defaults . svg('<g/>')));
+        same(true, hrtime(true) - $start < 3e9, 'declared attributes are refused within 3 s');
+    }
+    same(false, SvgCheck::check(svg('<text>[1]</text>', '<!-- a - b --><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">')));
     foreach (['<g ' . $many(900000) . '/>', str_repeat('<', 9000000), '<g ' . str_repeat('a="', 3000000), str_repeat("<g a='", 1500000), '<g' . str_repeat(' ', 9000000)] as $i => $hostile) {
         $start = hrtime(true);
         refuses(422, fn () => SvgCheck::check(svg($hostile)));

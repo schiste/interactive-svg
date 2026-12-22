@@ -29,10 +29,16 @@ final class SvgCheck
         if (substr_count($svg, '<') > self::MAX_TAGS) {
             throw self::refuse('The file has too many elements.');
         }
-        // libxml2 compares every attribute of an element with all the others. The quantifiers are
-        // possessive, so the search never backtracks; false means PCRE gave up.
+        // Two limits before libxml2 sees the file, because it compares every attribute of an element
+        // with all the others. The quantifiers are possessive, so neither search backtracks; a
+        // result of false means PCRE gave up. First, a DOCTYPE may declare nothing: it could add
+        // attributes that are not in the text. It can only follow white space, <?...?> and comments.
+        $prolog = '(?:\xEF\xBB\xBF)?+(?:\s++|<\?(?:[^?]++|\?(?!>))*+\?>|<!--(?:[^-]++|-(?!->))*+-->)*+';
+        if (preg_match('~\A' . $prolog . '<!DOCTYPE(?:[^"\'\[>]++|"[^"]*+"|\'[^\']*+\')*+\[~', $svg) !== 0) {
+            throw self::refuse('The file declares XML entities, which are not accepted.');
+        }
         $attribute = '\s++[^\s=<>"\']++\s*+=\s*+(?:"[^"<]*+"|\'[^\'<]*+\')';
-        if (preg_match('~<[^\s<>!?/="\']++(?:' . $attribute . '){' . (self::MAX_ATTRIBUTES + 1) . '}~', $svg) !== 0) {
+        if (preg_match('~(?(DEFINE)(?<a>' . $attribute . '))<[^\s<>!?/="\']++(?&a){' . (self::MAX_ATTRIBUTES + 1) . '}~', $svg) !== 0) {
             throw self::refuse('An element has too many attributes.');
         }
         $doc = self::parse($svg);
